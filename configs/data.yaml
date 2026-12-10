@@ -1,0 +1,19 @@
+# Подготовка данных freMTPL2: загрузка с OpenML, очистка, разбиение train/val/test.
+#   python -m src.data --config configs/data.yaml
+
+seed: 42
+raw_dir: data/raw
+processed_dir: data/processed
+
+# Доли выборок. Разбиение выполняется по группам одинаковых полисов
+# (совпадают все признаки), чтобы один страхователь не попал в разные выборки.
+split:
+  train: 0.70
+  val: 0.15
+  test: 0.15
+
+# Очистка (как в актуарной литературе по freMTPL2)
+clean:
+  claimnb_max: 4            # больше 4 убытков в год — вероятная ошибка данных
+  exposure_max: 1.0         # экспозиция в годах, наблюдение не длиннее года
+  drop_claims_without_amount: true   # убыток без суммы в freMTPL2sev не считаем убытком

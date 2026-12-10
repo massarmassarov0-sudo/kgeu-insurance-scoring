@@ -1,0 +1,9 @@
+services:
+  app:
+    build: .
+    image: kgeu-insurance-scoring:latest
+    ports:
+      - "8000:8000"
+    environment:
+      MODEL_DIR: /app/models
+    restart: unless-stopped

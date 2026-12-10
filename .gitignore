@@ -1,0 +1,21 @@
+# Окружения
+.venv/
+venv/
+.env
+
+# Python / Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Данные не храним в репозитории: скачиваются скриптом src/data.py
+data/raw/
+data/processed/
+
+# IDE / ОС
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+~$*
