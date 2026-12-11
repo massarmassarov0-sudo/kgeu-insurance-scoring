@@ -45,11 +45,14 @@
     "cap": 182434.27551999994,
     "large_loss_loading": 1.1980915872840248,
     "constant_mean": 2418.544336649637,
-    "converged": true
+    "converged": true,
+    "n_above_cap": 18,
+    "max_claim": 4075400.56,
+    "share_of_amount_above_cap": 0.16533926903959167
   },
   "timings_sec": {
     "E0_constant": 0.0,
-    "E1_glm_poisson": 9.38,
-    "CB_catboost": 187.94
+    "E1_glm_poisson": 12.02,
+    "CB_catboost": 198.0
   }
 }
