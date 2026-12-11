@@ -42,3 +42,17 @@ def set_seed(seed: int) -> None:
     torch.cuda.manual_seed_all(seed)
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
+
+
+def env_info() -> dict[str, str]:
+    """Версии Python и ключевых пакетов — для воспроизводимости экспериментов."""
+    import importlib
+    import platform
+
+    info = {"python": platform.python_version(), "platform": platform.platform()}
+    for pkg in ("numpy", "pandas", "sklearn", "statsmodels", "catboost", "torch", "onnx", "onnxruntime", "shap"):
+        try:
+            info[pkg] = importlib.import_module(pkg).__version__
+        except Exception:  # пакет не установлен
+            continue
+    return info

@@ -1,0 +1,18 @@
+# Этап 2: baseline-модели частоты и тяжести убытков.
+#   python -m src.baseline --config configs/baseline.yaml
+# Метрики считаются на validation; test не используется до финальной оценки (этап 4).
+
+data_config: configs/data.yaml
+seed: 42
+models_dir: models
+reports_dir: reports
+
+catboost:
+  iterations: 3000
+  learning_rate: 0.05
+  depth: 6
+  l2_leaf_reg: 3.0
+  early_stopping_rounds: 200
+
+severity:
+  cap_quantile: 0.999   # крупные убытки ограничиваются квантилем train, превышение распределяется поправочным коэффициентом

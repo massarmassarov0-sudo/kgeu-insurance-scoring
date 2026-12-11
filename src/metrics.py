@@ -1,0 +1,65 @@
+"""Метрики для частоты убытков (пуассоновская регрессия с экспозицией).
+
+Обозначения: y — фактическое число убытков полиса, mu — прогноз числа убытков
+за срок наблюдения (= прогноз частоты × экспозиция).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+
+def poisson_deviance(y: np.ndarray, mu: np.ndarray) -> float:
+    """Средняя пуассоновская девиация на полис (меньше — лучше)."""
+    y, mu = np.asarray(y, float), np.clip(np.asarray(mu, float), 1e-12, None)
+    term = np.where(y > 0, y * np.log(np.where(y > 0, y, 1.0) / mu), 0.0) - (y - mu)
+    return float(2.0 * term.mean())
+
+
+def d2_score(y: np.ndarray, mu: np.ndarray, mu_null: np.ndarray) -> float:
+    """Доля объяснённой девиации относительно константной модели (аналог R²)."""
+    return 1.0 - poisson_deviance(y, mu) / poisson_deviance(y, mu_null)
+
+
+def lorenz_curve(y: np.ndarray, freq_pred: np.ndarray, exposure: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Кривая Лоренца: полисы упорядочены по прогнозу частоты от безопасных к рискованным.
+
+    x — накопленная доля экспозиции, y — накопленная доля фактических убытков.
+    """
+    order = np.argsort(freq_pred, kind="stable")
+    cum_exp = np.cumsum(np.asarray(exposure, float)[order])
+    cum_claims = np.cumsum(np.asarray(y, float)[order])
+    return np.r_[0.0, cum_exp / cum_exp[-1]], np.r_[0.0, cum_claims / cum_claims[-1]]
+
+
+def gini(y: np.ndarray, freq_pred: np.ndarray, exposure: np.ndarray) -> float:
+    """Коэффициент Джини по кривой Лоренца: способность модели ранжировать риск (больше — лучше)."""
+    x, c = lorenz_curve(y, freq_pred, exposure)
+    area = float(np.sum((x[1:] - x[:-1]) * (c[1:] + c[:-1]) / 2.0))  # площадь под кривой (трапеции)
+    return 1.0 - 2.0 * area
+
+
+def calibration_table(y: np.ndarray, mu: np.ndarray, exposure: np.ndarray, n_bins: int = 10) -> pd.DataFrame:
+    """Сравнение прогноза и факта по группам риска (децили прогнозной частоты)."""
+    freq_pred = np.asarray(mu, float) / np.asarray(exposure, float)
+    bins = pd.qcut(pd.Series(freq_pred).rank(method="first"), n_bins, labels=False)
+    t = pd.DataFrame({"bin": bins, "exposure": exposure, "observed": y, "predicted": mu})
+    t = t.groupby("bin").sum()
+    t["freq_observed"] = t["observed"] / t["exposure"]
+    t["freq_predicted"] = t["predicted"] / t["exposure"]
+    t["ae_ratio"] = t["observed"] / t["predicted"]
+    return t
+
+
+def frequency_report(y: np.ndarray, mu: np.ndarray, exposure: np.ndarray, mu_null: np.ndarray) -> dict[str, float]:
+    """Сводка метрик частоты для таблицы экспериментов."""
+    y, mu, exposure = np.asarray(y, float), np.asarray(mu, float), np.asarray(exposure, float)
+    return {
+        "poisson_deviance": poisson_deviance(y, mu),
+        "d2": d2_score(y, mu, mu_null),
+        "gini": gini(y, mu / exposure, exposure),
+        "mae": float(np.abs(y - mu).mean()),
+        "rmse": float(np.sqrt(((y - mu) ** 2).mean())),
+        "ae_ratio": float(y.sum() / mu.sum()),
+    }

@@ -22,8 +22,8 @@ MLP с эмбеддингами → CANN (GLM + нейросетевая поп�
 
 | Этап | Статус |
 |---|---|
-| 1. Данные, очистка, разбиение, EDA | в работе |
-| 2. Baseline: константа, GLM Пуассона, CatBoost | — |
+| 1. Данные, очистка, разбиение, EDA | готово |
+| 2. Baseline: константа, GLM Пуассона, CatBoost, GLM тяжести | в работе |
 | 3. Нейросети: MLP, CANN, эксперименты | — |
 | 4. Оценка на тесте, анализ ошибок, SHAP, fairness | — |
 | 5. Экспорт в ONNX, эквивалентность, latency | — |
@@ -45,6 +45,7 @@ pip install -r requirements.txt
 ```bash
 python -m src.data --config configs/data.yaml   # загрузка, очистка, разбиение
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb   # EDA
+python -m src.baseline --config configs/baseline.yaml   # baseline-модели (или notebooks/02_baseline.ipynb)
 pytest                                          # автотесты
 ```
 
