@@ -1,0 +1,55 @@
+{
+  "config": {
+    "data_config": "configs/data.yaml",
+    "seed": 42,
+    "models_dir": "models",
+    "reports_dir": "reports",
+    "catboost": {
+      "iterations": 3000,
+      "learning_rate": 0.05,
+      "depth": 6,
+      "l2_leaf_reg": 3.0,
+      "early_stopping_rounds": 200
+    },
+    "severity": {
+      "cap_quantile": 0.999
+    }
+  },
+  "env": {
+    "python": "3.11.9",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "numpy": "2.4.6",
+    "pandas": "3.1.2",
+    "sklearn": "1.9.1",
+    "statsmodels": "0.15.0",
+    "catboost": "1.2.10",
+    "torch": "2.15.0+cpu",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0",
+    "shap": "0.51.0"
+  },
+  "train_rows": 474899,
+  "val_rows": 101730,
+  "freq_constant": 0.07393189994738456,
+  "glm_freq": {
+    "n_params": 48,
+    "aic": 150508.18766248462,
+    "deviance_train": 114729.04439705485,
+    "converged": true
+  },
+  "catboost": {
+    "best_iteration": 763,
+    "trees": 764
+  },
+  "severity": {
+    "cap": 182434.27551999994,
+    "large_loss_loading": 1.1980915872840248,
+    "constant_mean": 2418.544336649637,
+    "converged": true
+  },
+  "timings_sec": {
+    "E0_constant": 0.0,
+    "E1_glm_poisson": 14.55,
+    "CB_catboost": 201.03
+  }
+}

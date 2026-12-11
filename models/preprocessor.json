@@ -1,0 +1,171 @@
+{
+  "nn_num": [
+    "VehPower",
+    "VehAge",
+    "DrivAge",
+    "logBonusMalus",
+    "logDensity"
+  ],
+  "nn_cat": [
+    "Area",
+    "VehBrand",
+    "VehGas",
+    "Region"
+  ],
+  "clip": {
+    "VehPower": [
+      4,
+      12
+    ],
+    "VehAge": [
+      0,
+      20
+    ],
+    "DrivAge": [
+      18,
+      90
+    ],
+    "BonusMalus": [
+      50,
+      150
+    ]
+  },
+  "num_mean": {
+    "VehPower": 6.4298535056927895,
+    "VehAge": 6.973225885925218,
+    "DrivAge": 45.513504976847706,
+    "logBonusMalus": 4.062497557034552,
+    "logDensity": 5.98257022889085
+  },
+  "num_std": {
+    "VehPower": 1.971962760348426,
+    "VehAge": 5.3984112940321305,
+    "DrivAge": 14.125720237249759,
+    "logBonusMalus": 0.22479073378593117,
+    "logDensity": 1.8703164752255925
+  },
+  "cat_vocab": {
+    "Area": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+    ],
+    "VehBrand": [
+      "B1",
+      "B10",
+      "B11",
+      "B12",
+      "B13",
+      "B14",
+      "B2",
+      "B3",
+      "B4",
+      "B5",
+      "B6"
+    ],
+    "VehGas": [
+      "Diesel",
+      "Regular"
+    ],
+    "Region": [
+      "R11",
+      "R21",
+      "R22",
+      "R23",
+      "R24",
+      "R25",
+      "R26",
+      "R31",
+      "R41",
+      "R42",
+      "R43",
+      "R52",
+      "R53",
+      "R54",
+      "R72",
+      "R73",
+      "R74",
+      "R82",
+      "R83",
+      "R91",
+      "R93",
+      "R94"
+    ]
+  },
+  "glm_levels": {
+    "DrivAgeG": [
+      "18-20",
+      "21-25",
+      "26-30",
+      "31-40",
+      "41-50",
+      "51-70",
+      "71+"
+    ],
+    "Region": [
+      "R11",
+      "R21",
+      "R22",
+      "R23",
+      "R24",
+      "R25",
+      "R26",
+      "R31",
+      "R41",
+      "R42",
+      "R43",
+      "R52",
+      "R53",
+      "R54",
+      "R72",
+      "R73",
+      "R74",
+      "R82",
+      "R83",
+      "R91",
+      "R93",
+      "R94"
+    ],
+    "VehAgeG": [
+      "0",
+      "1-10",
+      "11+"
+    ],
+    "VehBrand": [
+      "B1",
+      "B10",
+      "B11",
+      "B12",
+      "B13",
+      "B14",
+      "B2",
+      "B3",
+      "B4",
+      "B5",
+      "B6"
+    ],
+    "VehGas": [
+      "Diesel",
+      "Regular"
+    ],
+    "VehPowerG": [
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9"
+    ]
+  },
+  "glm_reference": {
+    "DrivAgeG": "51-70",
+    "Region": "R24",
+    "VehAgeG": "1-10",
+    "VehBrand": "B1",
+    "VehGas": "Regular",
+    "VehPowerG": "6"
+  }
+}
