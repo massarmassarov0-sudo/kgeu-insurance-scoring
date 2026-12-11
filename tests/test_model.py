@@ -33,3 +33,17 @@ def test_onehot_embeddings_are_frozen():
     model = FrequencyNet(cfg)
     assert all(not e.weight.requires_grad for e in model.embeddings)
     assert count_parameters(model) == (5 + 7 + 12 + 3 + 23) * 8 + 8 + 8 + 1
+
+
+def test_ensemble_is_log_of_mean_frequency():
+    from src.model import EnsembleNet
+
+    cfg = NetConfig(n_num=5, cat_cardinalities=[7, 12, 3, 23], hidden=[8])
+    nets = []
+    for seed in (1, 2, 3):
+        torch.manual_seed(seed)
+        nets.append(FrequencyNet(cfg, init_log_freq=-2.6).eval())
+    ens = EnsembleNet(nets).eval()
+    x = _inputs()
+    expected = torch.log(torch.stack([torch.exp(n(*x)) for n in nets]).mean(dim=0))
+    assert torch.allclose(ens(*x), expected, atol=1e-6)

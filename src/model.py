@@ -84,3 +84,18 @@ class FrequencyNet(nn.Module):
 
 def count_parameters(model: nn.Module, trainable_only: bool = True) -> int:
     return sum(p.numel() for p in model.parameters() if p.requires_grad or not trainable_only)
+
+
+class EnsembleNet(nn.Module):
+    """Усреднение прогнозов частоты нескольких сетей (одна архитектура, разные seed).
+
+    η_ens = log( (1/K) · Σ exp(η_k) ) — логарифм средней частоты.
+    """
+
+    def __init__(self, members: list[FrequencyNet]):
+        super().__init__()
+        self.members = nn.ModuleList(members)
+
+    def forward(self, x_num: torch.Tensor, x_cat: torch.Tensor, x_glm: torch.Tensor) -> torch.Tensor:
+        etas = torch.stack([m(x_num, x_cat, x_glm) for m in self.members], dim=0)
+        return torch.logsumexp(etas, dim=0) - torch.log(torch.tensor(float(len(self.members))))

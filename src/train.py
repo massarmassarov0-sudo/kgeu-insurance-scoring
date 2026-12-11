@@ -4,8 +4,9 @@
     обучение с функцией потерь Пуассона (offset = log экспозиции), AdamW,
     ReduceLROnPlateau, early stopping по девиации на validation;
     сохранение лучших весов, истории обучения и метрик.
-В конце выбирается лучшая конфигурация (средняя девиация на validation по seed),
-её лучший запуск копируется в models/model.pt.
+В конце выбирается лучшая конфигурация (средняя девиация на validation по seed);
+итоговая модель — лучший запуск этой конфигурации или ансамбль всех её seed
+(что лучше на validation) — сохраняется в models/model.pt.
 
 Запуск:
     python -m src.train --config configs/train.yaml
@@ -30,7 +31,7 @@ from src.config import env_info, load_config, resolve, set_seed
 from src.data import load_processed
 from src.features import GLM_FREQ_CATS, NN_NUM, Preprocessor
 from src.metrics import frequency_report, poisson_deviance
-from src.model import FrequencyNet, NetConfig, count_parameters
+from src.model import EnsembleNet, FrequencyNet, NetConfig, count_parameters
 
 
 # --------------------------------------------------------------------------- данные
@@ -145,9 +146,12 @@ def load_results(cfg: dict[str, Any]) -> dict[str, Any]:
     reports_dir, models_dir = resolve(cfg["reports_dir"]), resolve(cfg["models_dir"])
     data = prepare_data(cfg, torch.device("cpu"), with_train=False)
     runs = pd.read_csv(reports_dir / "experiments_runs.csv")
+    ens_path = reports_dir / "experiments_ensembles.csv"
+    ensembles = pd.read_csv(ens_path) if ens_path.exists() else pd.DataFrame()
     with open(models_dir / "model_selection.json", encoding="utf-8") as f:
         best = json.load(f)
-    return {"runs": runs, "summary": summarize(runs), "best": best, "prep": data["prep"], "val": data["val"],
+    return {"runs": runs, "summary": summarize(runs), "ensembles": ensembles, "best": best,
+            "prep": data["prep"], "val": data["val"],
             "val_df": data["val_df"], "freq_const": data["freq_const"]}
 
 
@@ -156,9 +160,9 @@ def run_experiments(cfg: dict[str, Any], only: list[str] | None = None, seeds: l
                           ("cpu" if cfg["device"] == "auto" else cfg["device"]))
     seeds = seeds or cfg["seeds"]
     models_dir, reports_dir = resolve(cfg["models_dir"]), resolve(cfg["reports_dir"])
-    ckpt_dir, hist_dir = models_dir / "experiments", reports_dir / "experiments"
-    ckpt_dir.mkdir(parents=True, exist_ok=True)
-    hist_dir.mkdir(parents=True, exist_ok=True)
+    ckpt_dir, hist_dir, pred_dir = models_dir / "experiments", reports_dir / "experiments", reports_dir / "predictions"
+    for d in (ckpt_dir, hist_dir, pred_dir):
+        d.mkdir(parents=True, exist_ok=True)
 
     data = prepare_data(cfg, device)
     prep, glm, glm_params, freq_const = data["prep"], data["glm"], data["glm_params"], data["freq_const"]
@@ -176,6 +180,7 @@ def run_experiments(cfg: dict[str, Any], only: list[str] | None = None, seeds: l
                          **frequency_report(val.y_np, freq_val * val.exposure, val.exposure, mu_null), **info})
             run_id = f"{exp['name']}_seed{seed}"
             hist.to_csv(hist_dir / f"{run_id}_history.csv", index=False)
+            np.save(pred_dir / f"val_{run_id}.npy", freq_val)
             torch.save({"state_dict": model.state_dict(), "net_config": model.cfg.to_dict(),
                         "experiment": exp, "seed": seed, "glm_columns": glm["columns"]}, ckpt_dir / f"{run_id}.pt")
             print(f"→ {run_id}: val deviance {rows[-1]['poisson_deviance']:.5f}, D² {rows[-1]['d2']:.4f}, "
@@ -183,7 +188,7 @@ def run_experiments(cfg: dict[str, Any], only: list[str] | None = None, seeds: l
 
     runs = pd.DataFrame(rows)
     runs_path = reports_dir / "experiments_runs.csv"
-    if only and runs_path.exists():  # дописываем к прошлым запускам, заменяя повторённые
+    if runs_path.exists():  # дописываем к прошлым запускам, заменяя повторённые
         old = pd.read_csv(runs_path)
         old = old[~old.set_index(["experiment", "seed"]).index.isin(runs.set_index(["experiment", "seed"]).index)]
         runs = pd.concat([old, runs], ignore_index=True)
@@ -191,7 +196,9 @@ def run_experiments(cfg: dict[str, Any], only: list[str] | None = None, seeds: l
 
     summary = summarize(runs)
     summary.to_csv(reports_dir / "experiments_summary.csv", index=False)
-    best = select_best(runs, ckpt_dir, models_dir)
+    ensembles = ensemble_metrics(runs, pred_dir, val, mu_null)
+    ensembles.to_csv(reports_dir / "experiments_ensembles.csv", index=False)
+    best = select_best(runs, ensembles, ckpt_dir, models_dir)
 
     with open(reports_dir / "train_run.json", "w", encoding="utf-8") as f:
         json.dump({"config": cfg, "device": str(device), "env": env_info(), "best": best}, f,
@@ -214,26 +221,65 @@ def summarize(runs: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values("deviance_mean").reset_index(drop=True)
 
 
-def select_best(runs: pd.DataFrame, ckpt_dir: Path, models_dir: Path) -> dict[str, Any]:
-    """Лучшая конфигурация — по средней девиации на validation; из неё — лучший seed."""
+def ensemble_metrics(runs: pd.DataFrame, pred_dir: Path, val: Split, mu_null: np.ndarray) -> pd.DataFrame:
+    """Метрики ансамбля: средняя частота по всем seed одной конфигурации."""
+    rows = []
+    for name, part in runs.groupby("experiment", sort=False):
+        files = [pred_dir / f"val_{name}_seed{int(sd)}.npy" for sd in part["seed"]]
+        if len(files) < 2 or not all(f.exists() for f in files):
+            continue
+        freq = np.mean([np.load(f) for f in files], axis=0)
+        rows.append({"experiment": name, "n_members": len(files),
+                     **frequency_report(val.y_np, freq * val.exposure, val.exposure, mu_null)})
+    return pd.DataFrame(rows).sort_values("poisson_deviance").reset_index(drop=True) if rows else pd.DataFrame()
+
+
+def select_best(runs: pd.DataFrame, ensembles: pd.DataFrame, ckpt_dir: Path, models_dir: Path) -> dict[str, Any]:
+    """Выбор итоговой модели по девиации на validation.
+
+    Кандидаты: лучший одиночный запуск лучшей (по среднему) конфигурации и
+    ансамбль seed этой же конфигурации. Итог сохраняется в models/model.pt.
+    """
+    metric_keys = ("poisson_deviance", "d2", "gini", "ae_ratio")
     best_exp = runs.groupby("experiment")["poisson_deviance"].mean().idxmin()
-    row = runs[runs["experiment"] == best_exp].sort_values("poisson_deviance").iloc[0]
-    run_id = f"{best_exp}_seed{int(row['seed'])}"
-    shutil.copy(ckpt_dir / f"{run_id}.pt", models_dir / "model.pt")
-    best = {"experiment": best_exp, "seed": int(row["seed"]), "run_id": run_id,
-            "val_metrics": {k: float(row[k]) for k in ("poisson_deviance", "d2", "gini", "ae_ratio")}}
+    part = runs[runs["experiment"] == best_exp].sort_values("poisson_deviance")
+    single = part.iloc[0]
+    candidates = [{"type": "single", "experiment": best_exp, "seeds": [int(single["seed"])],
+                   "val_metrics": {k: float(single[k]) for k in metric_keys}}]
+    if not ensembles.empty:
+        ens_names = {best_exp, ensembles.iloc[0]["experiment"]} & set(ensembles["experiment"])
+        for name in ens_names:  # ансамбль лучшей конфигурации и лучший ансамбль вообще
+            ens = ensembles.set_index("experiment").loc[name]
+            seeds = sorted(int(x) for x in runs.loc[runs["experiment"] == name, "seed"])
+            candidates.append({"type": "ensemble", "experiment": name, "seeds": seeds,
+                               "val_metrics": {k: float(ens[k]) for k in metric_keys}})
+    best = dict(min(candidates, key=lambda c: c["val_metrics"]["poisson_deviance"]))
+    best["run_ids"] = [f"{best['experiment']}_seed{sd}" for sd in best["seeds"]]
+    best["run_id"] = best["run_ids"][0] if best["type"] == "single" else f"{best['experiment']}_ensemble"
+    best["candidates"] = candidates
+
+    members = [torch.load(ckpt_dir / f"{r}.pt", map_location="cpu", weights_only=False) for r in best["run_ids"]]
+    torch.save({"type": best["type"], "members": members}, models_dir / "model.pt")
     with open(models_dir / "model_selection.json", "w", encoding="utf-8") as f:
         json.dump(best, f, ensure_ascii=False, indent=2)
     return best
 
 
-def load_model(path: str | Path, device: str = "cpu") -> tuple[FrequencyNet, dict[str, Any]]:
-    """Восстанавливает сеть из чекпоинта."""
-    ckpt = torch.load(path, map_location=device, weights_only=False)
+def _net_from_checkpoint(ckpt: dict[str, Any]) -> FrequencyNet:
     cfg = NetConfig(**ckpt["net_config"])
-    glm_params = torch.zeros(cfg.n_glm) if cfg.cann else None
-    model = FrequencyNet(cfg, glm_params=glm_params)
+    model = FrequencyNet(cfg, glm_params=torch.zeros(cfg.n_glm) if cfg.cann else None)
     model.load_state_dict(ckpt["state_dict"])
+    return model
+
+
+def load_model(path: str | Path, device: str = "cpu") -> tuple[torch.nn.Module, dict[str, Any]]:
+    """Восстанавливает сеть из чекпоинта: одиночного запуска или итоговой модели (models/model.pt)."""
+    ckpt = torch.load(path, map_location=device, weights_only=False)
+    if "members" in ckpt:
+        nets = [_net_from_checkpoint(m) for m in ckpt["members"]]
+        model = nets[0] if len(nets) == 1 else EnsembleNet(nets)
+    else:
+        model = _net_from_checkpoint(ckpt)
     return model.eval(), ckpt
 
 

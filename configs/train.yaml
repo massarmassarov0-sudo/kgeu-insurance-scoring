@@ -43,3 +43,34 @@ experiments:
   - name: E3_cann_glm_trainable  # коэффициенты GLM дообучаются вместе с сетью
     cann: true
     glm_trainable: true
+
+  # Подбор гиперпараметров для лучшей архитектуры первого круга (CANN с дообучаемым GLM):
+  # шаг обучения, размер batch, регуляризация, размерность эмбеддингов.
+  - name: E4_cann_lr1e-3
+    cann: true
+    glm_trainable: true
+    lr: 0.001
+  - name: E4_cann_lr5e-4
+    cann: true
+    glm_trainable: true
+    lr: 0.0005
+  - name: E4_cann_lr1e-3_b8192
+    cann: true
+    glm_trainable: true
+    lr: 0.001
+    batch_size: 8192
+  - name: E4_cann_lr2e-3_b8192
+    cann: true
+    glm_trainable: true
+    lr: 0.002
+    batch_size: 8192
+  - name: E4_cann_lr1e-3_wd1e-4
+    cann: true
+    glm_trainable: true
+    lr: 0.001
+    weight_decay: 1.0e-4
+  - name: E4_cann_lr1e-3_emb8
+    cann: true
+    glm_trainable: true
+    lr: 0.001
+    emb_dim: 8
