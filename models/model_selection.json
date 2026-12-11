@@ -1,0 +1,11 @@
+{
+  "experiment": "E3_cann_glm_trainable",
+  "seed": 42,
+  "run_id": "E3_cann_glm_trainable_seed42",
+  "val_metrics": {
+    "poisson_deviance": 0.23908566003824036,
+    "d2": 0.051049734715126416,
+    "gini": 0.3013302755513496,
+    "ae_ratio": 1.0092947847589282
+  }
+}

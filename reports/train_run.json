@@ -1,0 +1,100 @@
+{
+  "config": {
+    "data_config": "configs/data.yaml",
+    "models_dir": "models",
+    "reports_dir": "reports",
+    "device": "auto",
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "defaults": {
+      "batch_size": 2048,
+      "lr": 0.002,
+      "weight_decay": 1e-05,
+      "max_epochs": 60,
+      "patience": 6,
+      "lr_patience": 2,
+      "lr_factor": 0.5,
+      "emb_dim": 4,
+      "hidden": [
+        64,
+        32
+      ],
+      "dropout": 0.0,
+      "cann": false,
+      "glm_trainable": false
+    },
+    "experiments": [
+      {
+        "name": "E2_mlp_onehot",
+        "emb_dim": 0
+      },
+      {
+        "name": "E2_mlp_base"
+      },
+      {
+        "name": "E2_mlp_deep",
+        "hidden": [
+          128,
+          64,
+          32
+        ],
+        "dropout": 0.1
+      },
+      {
+        "name": "E2_mlp_wide",
+        "hidden": [
+          256,
+          128
+        ],
+        "dropout": 0.2
+      },
+      {
+        "name": "E3_cann_base",
+        "cann": true
+      },
+      {
+        "name": "E3_cann_deep",
+        "cann": true,
+        "hidden": [
+          128,
+          64,
+          32
+        ],
+        "dropout": 0.1
+      },
+      {
+        "name": "E3_cann_glm_trainable",
+        "cann": true,
+        "glm_trainable": true
+      }
+    ]
+  },
+  "device": "cuda",
+  "env": {
+    "python": "3.11.9",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "numpy": "2.4.6",
+    "pandas": "3.1.2",
+    "sklearn": "1.9.1",
+    "statsmodels": "0.15.0",
+    "catboost": "1.2.10",
+    "torch": "2.14.1+cu126",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0",
+    "shap": "0.51.0"
+  },
+  "best": {
+    "experiment": "E3_cann_glm_trainable",
+    "seed": 42,
+    "run_id": "E3_cann_glm_trainable_seed42",
+    "val_metrics": {
+      "poisson_deviance": 0.23908566003824036,
+      "d2": 0.051049734715126416,
+      "gini": 0.3013302755513496,
+      "ae_ratio": 1.0092947847589282
+    }
+  }
+}
