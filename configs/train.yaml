@@ -1,0 +1,45 @@
+# Этап 3: нейросети частоты убытков (MLP и CANN), ablation-эксперименты.
+#   python -m src.train --config configs/train.yaml
+#   python -m src.train --config configs/train.yaml --only E3_cann_base --seeds 42
+# Требует результатов этапа 2: models/glm_freq.json.
+# Метрики — на validation; test не используется до этапа 4.
+
+data_config: configs/data.yaml
+models_dir: models
+reports_dir: reports
+device: auto            # auto | cpu | cuda
+seeds: [42, 43, 44]     # каждый эксперимент повторяется с тремя seed
+
+defaults:
+  batch_size: 2048
+  lr: 0.002
+  weight_decay: 1.0e-5
+  max_epochs: 60
+  patience: 6           # early stopping: эпох без улучшения девиации на validation
+  lr_patience: 2        # ReduceLROnPlateau: эпох без улучшения до снижения lr
+  lr_factor: 0.5
+  emb_dim: 4
+  hidden: [64, 32]
+  dropout: 0.0
+  cann: false
+  glm_trainable: false
+
+experiments:
+  - name: E2_mlp_onehot          # MLP, категории one-hot (без эмбеддингов)
+    emb_dim: 0
+  - name: E2_mlp_base            # MLP с эмбеддингами размерности 4
+  - name: E2_mlp_deep            # глубже + dropout
+    hidden: [128, 64, 32]
+    dropout: 0.1
+  - name: E2_mlp_wide            # шире + сильный dropout
+    hidden: [256, 128]
+    dropout: 0.2
+  - name: E3_cann_base           # GLM + нейросетевая поправка, GLM заморожен
+    cann: true
+  - name: E3_cann_deep
+    cann: true
+    hidden: [128, 64, 32]
+    dropout: 0.1
+  - name: E3_cann_glm_trainable  # коэффициенты GLM дообучаются вместе с сетью
+    cann: true
+    glm_trainable: true
