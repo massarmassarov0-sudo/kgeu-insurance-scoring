@@ -49,7 +49,7 @@
   },
   "timings_sec": {
     "E0_constant": 0.0,
-    "E1_glm_poisson": 14.55,
-    "CB_catboost": 201.03
+    "E1_glm_poisson": 9.38,
+    "CB_catboost": 187.94
   }
 }
