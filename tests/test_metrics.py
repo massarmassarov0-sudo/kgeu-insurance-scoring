@@ -35,3 +35,6 @@ def test_report_and_calibration_consistent():
 def test_gini_of_constant_is_zero_regardless_of_row_order():
     y = np.array([1, 1, 1, 0, 0, 0, 0, 0, 0, 0], dtype=float)  # убытки в начале таблицы
     assert gini(y, np.full(10, 0.07), np.ones(10)) == pytest.approx(0.0)
+    exposure = np.linspace(0.1, 1.0, 10)
+    mu = np.full(10, 0.07) * exposure
+    assert gini(y, mu / exposure, exposure) == pytest.approx(0.0)

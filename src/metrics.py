@@ -29,7 +29,8 @@ def lorenz_curve(y: np.ndarray, freq_pred: np.ndarray, exposure: np.ndarray) -> 
     Полисы с одинаковым прогнозом образуют один отрезок (модель их не различает),
     поэтому результат не зависит от порядка строк в данных; для константы Gini = 0.
     """
-    freq_pred = np.asarray(freq_pred, float)
+    # округление убирает расхождения в последних знаках (mu / exposure * exposure ≠ mu)
+    freq_pred = np.round(np.asarray(freq_pred, float), 10)
     order = np.argsort(freq_pred, kind="stable")
     fp = freq_pred[order]
     cum_exp = np.cumsum(np.asarray(exposure, float)[order])
