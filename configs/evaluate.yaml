@@ -1,0 +1,29 @@
+# Этап 4: итоговая оценка на test (используется один раз, модели уже зафиксированы).
+#   python -m src.evaluate --config configs/evaluate.yaml
+# Требует результатов этапов 2–3: models/preprocessor.json, glm_freq.json, glm_sev.json,
+# catboost_freq.cbm, model.pt, models/experiments/*.pt (для E2).
+
+data_config: configs/data.yaml
+models_dir: models
+reports_dir: reports
+seed: 42
+
+bootstrap:
+  n: 1000                 # число bootstrap-выборок (по группам одинаковых полисов)
+
+errors:
+  n_each: 5               # примеров в категориях A и B
+  n_disagree: 3           # примеров «сеть повысила / понизила прогноз формулы»
+  min_exposure: 0.5       # для B и C: полис действовал не меньше полугода
+
+pdp:
+  n_rows: 5000            # полисов для графиков частичной зависимости
+
+permutation:
+  repeats: 3
+
+shap:
+  enabled: true
+  n_explain: 500          # объясняемых полисов test
+  n_background: 100       # фоновая выборка («средний полис»)
+  max_evals: 200          # вызовов модели на полис (около 10 перестановок признаков)

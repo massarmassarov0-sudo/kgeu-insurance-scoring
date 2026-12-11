@@ -22,27 +22,30 @@ def d2_score(y: np.ndarray, mu: np.ndarray, mu_null: np.ndarray) -> float:
     return 1.0 - poisson_deviance(y, mu) / poisson_deviance(y, mu_null)
 
 
-def lorenz_curve(y: np.ndarray, freq_pred: np.ndarray, exposure: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def lorenz_curve(y: np.ndarray, freq_pred: np.ndarray, exposure: np.ndarray,
+                 weights: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Кривая Лоренца: полисы упорядочены по прогнозу частоты от безопасных к рискованным.
 
     x — накопленная доля экспозиции, y — накопленная доля фактических убытков.
     Полисы с одинаковым прогнозом образуют один отрезок (модель их не различает),
     поэтому результат не зависит от порядка строк в данных; для константы Gini = 0.
+    weights — кратность каждого полиса (используется в bootstrap).
     """
     # округление убирает расхождения в последних знаках (mu / exposure * exposure ≠ mu)
     freq_pred = np.round(np.asarray(freq_pred, float), 10)
     order = np.argsort(freq_pred, kind="stable")
     fp = freq_pred[order]
-    cum_exp = np.cumsum(np.asarray(exposure, float)[order])
-    cum_claims = np.cumsum(np.asarray(y, float)[order])
+    w = np.ones(len(fp)) if weights is None else np.asarray(weights, float)
+    cum_exp = np.cumsum((np.asarray(exposure, float) * w)[order])
+    cum_claims = np.cumsum((np.asarray(y, float) * w)[order])
     block_end = np.r_[fp[1:] != fp[:-1], True]
     return (np.r_[0.0, cum_exp[block_end] / cum_exp[-1]],
             np.r_[0.0, cum_claims[block_end] / cum_claims[-1]])
 
 
-def gini(y: np.ndarray, freq_pred: np.ndarray, exposure: np.ndarray) -> float:
+def gini(y: np.ndarray, freq_pred: np.ndarray, exposure: np.ndarray, weights: np.ndarray | None = None) -> float:
     """Коэффициент Джини по кривой Лоренца: способность модели ранжировать риск (больше — лучше)."""
-    x, c = lorenz_curve(y, freq_pred, exposure)
+    x, c = lorenz_curve(y, freq_pred, exposure, weights)
     area = float(np.sum((x[1:] - x[:-1]) * (c[1:] + c[:-1]) / 2.0))  # площадь под кривой (трапеции)
     return 1.0 - 2.0 * area
 

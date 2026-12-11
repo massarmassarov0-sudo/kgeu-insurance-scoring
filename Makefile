@@ -1,4 +1,4 @@
-.PHONY: install data test api docker-up docker-down
+.PHONY: install data test api docker-up docker-down evaluate
 
 install:
 	python -m pip install -r requirements.txt
@@ -17,3 +17,6 @@ docker-up:
 
 docker-down:
 	docker compose down
+
+evaluate:
+	python -m src.evaluate --config configs/evaluate.yaml
