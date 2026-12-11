@@ -26,11 +26,17 @@ def lorenz_curve(y: np.ndarray, freq_pred: np.ndarray, exposure: np.ndarray) -> 
     """Кривая Лоренца: полисы упорядочены по прогнозу частоты от безопасных к рискованным.
 
     x — накопленная доля экспозиции, y — накопленная доля фактических убытков.
+    Полисы с одинаковым прогнозом образуют один отрезок (модель их не различает),
+    поэтому результат не зависит от порядка строк в данных; для константы Gini = 0.
     """
+    freq_pred = np.asarray(freq_pred, float)
     order = np.argsort(freq_pred, kind="stable")
+    fp = freq_pred[order]
     cum_exp = np.cumsum(np.asarray(exposure, float)[order])
     cum_claims = np.cumsum(np.asarray(y, float)[order])
-    return np.r_[0.0, cum_exp / cum_exp[-1]], np.r_[0.0, cum_claims / cum_claims[-1]]
+    block_end = np.r_[fp[1:] != fp[:-1], True]
+    return (np.r_[0.0, cum_exp[block_end] / cum_exp[-1]],
+            np.r_[0.0, cum_claims[block_end] / cum_claims[-1]])
 
 
 def gini(y: np.ndarray, freq_pred: np.ndarray, exposure: np.ndarray) -> float:
@@ -50,6 +56,13 @@ def calibration_table(y: np.ndarray, mu: np.ndarray, exposure: np.ndarray, n_bin
     t["freq_predicted"] = t["predicted"] / t["exposure"]
     t["ae_ratio"] = t["observed"] / t["predicted"]
     return t
+
+
+def gamma_deviance(y: np.ndarray, mu: np.ndarray, w: np.ndarray | None = None) -> float:
+    """Средняя гамма-девиация (для размера убытка; меньше — лучше)."""
+    y, mu = np.asarray(y, float), np.asarray(mu, float)
+    w = np.ones_like(y) if w is None else np.asarray(w, float)
+    return float(2.0 * np.average((y - mu) / mu - np.log(y / mu), weights=w))
 
 
 def frequency_report(y: np.ndarray, mu: np.ndarray, exposure: np.ndarray, mu_null: np.ndarray) -> dict[str, float]:

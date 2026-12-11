@@ -33,8 +33,11 @@ GLM_VEHPOWER_MAX = 9
 # Состав GLM. Area не используется: это интервалы той же плотности населения
 # (корреляция Спирмена с Density 0,98), она дублировала бы log(Density).
 GLM_FREQ_CATS = ["VehPowerG", "VehAgeG", "DrivAgeG", "VehBrand", "VehGas", "Region"]
-GLM_SEV_CATS = ["VehPowerG", "VehAgeG", "DrivAgeG", "VehGas"]
 GLM_CONT = ["logBonusMalus", "logDensity"]
+# Размер убытка от признаков почти не зависит: в первой версии модели (7 факторов)
+# значимыми оказались только возрастные группы водителя, их и оставляем.
+GLM_SEV_CATS = ["DrivAgeG"]
+GLM_SEV_CONT: list[str] = []
 
 NN_NUM = ["VehPower", "VehAge", "DrivAge", "logBonusMalus", "logDensity"]
 NN_CAT = CAT_FEATURES  # Area, VehBrand, VehGas, Region
@@ -83,20 +86,20 @@ class Preprocessor:
         b = base_features(df)
         return b[["VehPower", "VehAge", "DrivAge", "BonusMalus", "logDensity", *CAT_FEATURES]]
 
-    def glm_columns(self, cats: list[str]) -> list[str]:
-        cols = ["const", *GLM_CONT]
+    def glm_columns(self, cats: list[str], cont: list[str] = GLM_CONT) -> list[str]:
+        cols = ["const", *cont]
         for col in cats:
             cols += [f"{col}={lvl}" for lvl in self.glm_levels[col] if lvl != self.glm_reference[col]]
         return cols
 
-    def glm_matrix(self, df: pd.DataFrame, cats: list[str]) -> pd.DataFrame:
+    def glm_matrix(self, df: pd.DataFrame, cats: list[str], cont: list[str] = GLM_CONT) -> pd.DataFrame:
         b = base_features(df)
-        parts = {"const": np.ones(len(b)), **{c: b[c].to_numpy() for c in GLM_CONT}}
+        parts = {"const": np.ones(len(b)), **{c: b[c].to_numpy() for c in cont}}
         for col in cats:
             for lvl in self.glm_levels[col]:
                 if lvl != self.glm_reference[col]:
                     parts[f"{col}={lvl}"] = (b[col] == lvl).to_numpy(dtype=float)
-        return pd.DataFrame(parts, index=df.index)[self.glm_columns(cats)]
+        return pd.DataFrame(parts, index=df.index)[self.glm_columns(cats, cont)]
 
     def nn_arrays(self, df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
         b = base_features(df)

@@ -23,8 +23,8 @@ import pandas as pd
 
 from src.config import env_info, load_config, resolve, set_seed
 from src.data import CAT_FEATURES, load_processed
-from src.features import GLM_FREQ_CATS, GLM_SEV_CATS, Preprocessor
-from src.metrics import calibration_table, frequency_report
+from src.features import GLM_FREQ_CATS, GLM_SEV_CATS, GLM_SEV_CONT, Preprocessor
+from src.metrics import calibration_table, frequency_report, gamma_deviance
 
 
 # --------------------------------------------------------------------------- GLM
@@ -79,17 +79,25 @@ def fit_glm_severity(prep: Preprocessor, train: pd.DataFrame, cap_quantile: floa
     cap = float(np.quantile(y, cap_quantile))
     y_cap = np.minimum(y, cap)
     loading = float((w * y).sum() / (w * y_cap).sum())
-    X = prep.glm_matrix(part, GLM_SEV_CATS)
+    X = prep.glm_matrix(part, GLM_SEV_CATS, GLM_SEV_CONT)
     family = sm.families.Gamma(link=sm.families.links.Log())
     result = sm.GLM(y_cap, X, family=family, var_weights=w).fit()
     return result, cap, loading
 
 
-def severity_report(y: np.ndarray, pred: np.ndarray, w: np.ndarray) -> dict[str, float]:
+def severity_report(y: np.ndarray, pred: np.ndarray, w: np.ndarray, cap: float, loading: float) -> dict[str, float]:
+    """Метрики размера убытка.
+
+    *_capped — на ограниченных суммах (без крупнейших убытков) и прогнозе без поправки:
+    показывают, различает ли модель полисы. Без суффикса — на исходных суммах.
+    """
+    y_cap, pred_cap = np.minimum(y, cap), pred / loading
     return {
         "mae": float(np.average(np.abs(y - pred), weights=w)),
         "rmse": float(np.sqrt(np.average((y - pred) ** 2, weights=w))),
         "ae_ratio": float((w * y).sum() / (w * pred).sum()),
+        "gamma_deviance_capped": gamma_deviance(y_cap, pred_cap, w),
+        "ae_ratio_capped": float((w * y_cap).sum() / (w * pred_cap).sum()),
     }
 
 
@@ -179,16 +187,19 @@ def run_baselines(cfg: dict[str, Any]) -> dict[str, Any]:
 
     # Тяжесть убытка
     sev, cap, loading = fit_glm_severity(prep, train, cfg["severity"]["cap_quantile"])
-    save_glm(models_dir / "glm_sev.json", sev.params, {"cats": GLM_SEV_CATS, "cap": cap, "large_loss_loading": loading})
+    save_glm(models_dir / "glm_sev.json", sev.params, {"cats": GLM_SEV_CATS, "cont": GLM_SEV_CONT, "cap": cap, "large_loss_loading": loading})
     factor_table(sev).to_csv(reports_dir / "glm_sev_factors.csv", encoding="utf-8")
     sev_train_part, sev_train_y, sev_train_w = severity_data(train)
     sev_val_part, sev_y, sev_w = severity_data(val)
-    sev_pred = glm_predict(sev.params, prep.glm_matrix(sev_val_part, GLM_SEV_CATS)) * loading
+    sev_pred = glm_predict(sev.params, prep.glm_matrix(sev_val_part, GLM_SEV_CATS, GLM_SEV_CONT)) * loading
     sev_const = float((sev_train_w * sev_train_y).sum() / sev_train_w.sum())
     sev_rows = pd.DataFrame([
-        {"model": "constant_mean", **severity_report(sev_y, np.full(len(sev_y), sev_const), sev_w)},
-        {"model": "glm_gamma", **severity_report(sev_y, sev_pred, sev_w)},
+        {"model": "constant_mean", **severity_report(sev_y, np.full(len(sev_y), sev_const), sev_w, cap, loading)},
+        {"model": "glm_gamma", **severity_report(sev_y, sev_pred, sev_w, cap, loading)},
     ])
+    big = sev_train_y >= cap
+    large_losses = {"n_above_cap": int(big.sum()), "max_claim": float(sev_train_y.max()),
+                    "share_of_amount_above_cap": float((sev_train_w[big] * (sev_train_y[big] - cap)).sum() / (sev_train_w * sev_train_y).sum())}
     sev_rows.to_csv(reports_dir / "baseline_severity_metrics.csv", index=False, encoding="utf-8")
 
     # Прогнозы на validation — для графиков и сравнения с нейросетями
@@ -205,7 +216,7 @@ def run_baselines(cfg: dict[str, Any]) -> dict[str, Any]:
         "freq_constant": freq_const,
         "glm_freq": {"n_params": len(glm.params), "aic": float(glm.aic), "deviance_train": float(glm.deviance), "converged": bool(glm.converged)},
         "catboost": {"best_iteration": int(cb.get_best_iteration()), "trees": int(cb.tree_count_)},
-        "severity": {"cap": cap, "large_loss_loading": loading, "constant_mean": sev_const, "converged": bool(sev.converged)},
+        "severity": {"cap": cap, "large_loss_loading": loading, "constant_mean": sev_const, "converged": bool(sev.converged), **large_losses},
         "timings_sec": {k: round(v, 2) for k, v in timings.items()},
     }
     with open(reports_dir / "baseline_run.json", "w", encoding="utf-8") as f:
