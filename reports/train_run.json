@@ -69,6 +69,46 @@
         "name": "E3_cann_glm_trainable",
         "cann": true,
         "glm_trainable": true
+      },
+      {
+        "name": "E4_cann_lr1e-3",
+        "cann": true,
+        "glm_trainable": true,
+        "lr": 0.001
+      },
+      {
+        "name": "E4_cann_lr5e-4",
+        "cann": true,
+        "glm_trainable": true,
+        "lr": 0.0005
+      },
+      {
+        "name": "E4_cann_lr1e-3_b8192",
+        "cann": true,
+        "glm_trainable": true,
+        "lr": 0.001,
+        "batch_size": 8192
+      },
+      {
+        "name": "E4_cann_lr2e-3_b8192",
+        "cann": true,
+        "glm_trainable": true,
+        "lr": 0.002,
+        "batch_size": 8192
+      },
+      {
+        "name": "E4_cann_lr1e-3_wd1e-4",
+        "cann": true,
+        "glm_trainable": true,
+        "lr": 0.001,
+        "weight_decay": 0.0001
+      },
+      {
+        "name": "E4_cann_lr1e-3_emb8",
+        "cann": true,
+        "glm_trainable": true,
+        "lr": 0.001,
+        "emb_dim": 8
       }
     ]
   },
@@ -87,14 +127,69 @@
     "shap": "0.51.0"
   },
   "best": {
+    "type": "ensemble",
     "experiment": "E3_cann_glm_trainable",
-    "seed": 42,
-    "run_id": "E3_cann_glm_trainable_seed42",
+    "seeds": [
+      42,
+      43,
+      44
+    ],
     "val_metrics": {
-      "poisson_deviance": 0.23908566003824036,
-      "d2": 0.051049734715126416,
-      "gini": 0.3013302755513496,
-      "ae_ratio": 1.0092947847589282
-    }
+      "poisson_deviance": 0.23873074576547304,
+      "d2": 0.052458418085103764,
+      "gini": 0.3068867267775225,
+      "ae_ratio": 1.0064447194417827
+    },
+    "run_ids": [
+      "E3_cann_glm_trainable_seed42",
+      "E3_cann_glm_trainable_seed43",
+      "E3_cann_glm_trainable_seed44"
+    ],
+    "run_id": "E3_cann_glm_trainable_ensemble",
+    "candidates": [
+      {
+        "type": "single",
+        "experiment": "E4_cann_lr1e-3_wd1e-4",
+        "seeds": [
+          42
+        ],
+        "val_metrics": {
+          "poisson_deviance": 0.23903856874972573,
+          "d2": 0.05123664383682536,
+          "gini": 0.3026404884682954,
+          "ae_ratio": 0.9811724007429187
+        }
+      },
+      {
+        "type": "ensemble",
+        "experiment": "E4_cann_lr1e-3_wd1e-4",
+        "seeds": [
+          42,
+          43,
+          44
+        ],
+        "val_metrics": {
+          "poisson_deviance": 0.23879732991877065,
+          "d2": 0.05219414021111746,
+          "gini": 0.30589343344603226,
+          "ae_ratio": 0.9957946985825945
+        }
+      },
+      {
+        "type": "ensemble",
+        "experiment": "E3_cann_glm_trainable",
+        "seeds": [
+          42,
+          43,
+          44
+        ],
+        "val_metrics": {
+          "poisson_deviance": 0.23873074576547304,
+          "d2": 0.052458418085103764,
+          "gini": 0.3068867267775225,
+          "ae_ratio": 1.0064447194417827
+        }
+      }
+    ]
   }
 }
