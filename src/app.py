@@ -5,6 +5,7 @@
     python -m src.app --policies 0             # только группы
     python -m src.app --age 18 25 --bm 90 150  # своя группа: возраст 18–25, бонус-малус 90–150
     python -m src.app --id 4145001             # конкретный полис по номеру
+    python -m src.app --save reports/app_demo.txt   # то же + сохранить вывод в файл (UTF-8)
 
 Полисы берутся из test: модель их не видела ни при обучении, ни при выборе. Прогноз считает
 ONNX-модель (src/inference.py), как в будущем веб-приложении. Для объяснения рядом показан прогноз
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import math
 import time
 
@@ -64,7 +66,7 @@ def verdict(claims: int, mu: float) -> str:
                 f"шанс пройти срок без аварий — {p0:.0%}.")
     p = p_at_least(claims, mu)
     if p < 0.05:
-        return (f"Редкое событие: модель давала всего {p:.1%} на {claims} авар. и больше. "
+        return (f"Редкое событие: модель давала всего {p:.1%} на {claims} {claims_word(claims)} и больше. "
                 f"Одиночные аварии во многом случайны — поэтому точность смотрят по группам (ниже).")
     return f"Авария случилась; модель оценивала риск как заметный: {p:.0%} на такой исход."
 
@@ -91,6 +93,24 @@ def pick_examples(df: pd.DataFrame, n: int, seed: int) -> list[tuple[str, int]]:
 
 # --------------------------------------------------------------------------- вывод
 
+def num(x: float, nd: int = 0) -> str:
+    """Число с пробелом между тысячами: 101 384."""
+    return f"{x:,.{nd}f}".replace(",", " ")
+
+
+def years(n: float) -> str:
+    n = int(round(n))
+    if n % 10 == 1 and n % 100 != 11:
+        return f"{n} год"
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return f"{n} года"
+    return f"{n} лет"
+
+
+def claims_word(k: int) -> str:
+    return "аварию" if k == 1 else "аварии" if k in (2, 3, 4) else "аварий"
+
+
 def bm_text(bm: float) -> str:
     if bm <= 50:
         return "лучший, давно без аварий"
@@ -105,10 +125,10 @@ def print_policy(title: str, r: pd.Series, mean_claim: dict[str, float], quantil
     claim = mean_claim.get(age_group(r["DrivAge"]), mean_claim["_all"])
     score = int(np.clip(np.searchsorted(quantiles, r["freq"]) - 1, 0, 100))
     print(f"\n━━ {title} ━━  полис № {int(r['IDpol'])}")
-    print(f"  Водитель:   {r['DrivAge']:.0f} лет, бонус-малус {r['BonusMalus']:.0f} ({bm_text(r['BonusMalus'])})")
-    print(f"  Машина:     мощность {r['VehPower']:.0f}, возраст {r['VehAge']:.0f} лет, "
+    print(f"  Водитель:   {years(r['DrivAge'])}, бонус-малус {r['BonusMalus']:.0f} ({bm_text(r['BonusMalus'])})")
+    print(f"  Машина:     мощность {r['VehPower']:.0f}, возраст {years(r['VehAge'])}, "
           f"{GAS_RU.get(r['VehGas'], r['VehGas'])}, марка {r['VehBrand']}")
-    print(f"  Место:      регион {r['Region']}, зона {r['Area']}, плотность {r['Density']:.0f} чел./км²")
+    print(f"  Место:      регион {r['Region']}, зона {r['Area']}, плотность {num(r['Density'])} чел./км²")
     print(f"  Срок:       {r['Exposure']:.2f} года наблюдения")
     print("  Прогноз:")
     print(f"    тарифная формула       {r['glm_freq']:.3f} аварии в год")
@@ -116,7 +136,7 @@ def print_policy(title: str, r: pd.Series, mean_claim: dict[str, float], quantil
     print(f"    итог модели (CANN)     {r['freq']:.3f} аварии в год → за срок {r['exp_cann']:.3f}")
     print(f"    три сети ансамбля      {r['m1']:.3f} / {r['m2']:.3f} / {r['m3']:.3f}")
     print(f"    риск-скор              {score} из 100;  чистая премия ≈ {r['freq'] * claim:.0f} € в год")
-    amount = f", выплаты {r['ClaimAmount']:,.0f} €".replace(",", " ") if r["ClaimNb"] > 0 else ""
+    amount = f", выплаты {num(r['ClaimAmount'])} €" if r["ClaimNb"] > 0 else ""
     print(f"  На самом деле: аварий {int(r['ClaimNb'])}{amount}")
     print(f"  Вывод: {verdict(int(r['ClaimNb']), r['exp_cann'])}")
 
@@ -134,7 +154,7 @@ def print_group(title: str, g: pd.DataFrame) -> None:
     actual = int(g["ClaimNb"].sum())
     e_glm, e_cann = g["exp_glm"].sum(), g["exp_cann"].sum()
     print(f"\n▶ {title}")
-    print(f"  полисов {len(g):,}, лет наблюдения {g['Exposure'].sum():,.0f}".replace(",", " "))
+    print(f"  полисов {num(len(g))}, лет наблюдения {num(g['Exposure'].sum())}")
     if len(g) == 0:
         return
     print(f"  На самом деле аварий:           {actual:>7}")
@@ -153,9 +173,22 @@ def band(series: pd.Series, lo: float, hi: float) -> pd.Series:
 
 # --------------------------------------------------------------------------- запуск
 
-def main() -> None:
-    import sys
+class Tee:
+    """Печать одновременно в терминал и в файл."""
 
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, text: str) -> None:
+        for st in self.streams:
+            st.write(text)
+
+    def flush(self) -> None:
+        for st in self.streams:
+            st.flush()
+
+
+def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # Windows: вывод в файл иначе идёт в cp1251
     ap = argparse.ArgumentParser(description="Прогноз частоты аварий для реальных полисов тестовой выборки")
     ap.add_argument("--models", default="models")
@@ -166,7 +199,10 @@ def main() -> None:
     ap.add_argument("--age", type=float, nargs=2, metavar=("ОТ", "ДО"), help="своя группа: возраст водителя")
     ap.add_argument("--bm", type=float, nargs=2, metavar=("ОТ", "ДО"), help="своя группа: бонус-малус")
     ap.add_argument("--region", help="своя группа: регион, например R82")
+    ap.add_argument("--save", help="сохранить вывод ещё и в файл (UTF-8), например reports/app_demo.txt")
     a = ap.parse_args()
+    if a.save:
+        sys.stdout = Tee(sys.stdout, open(a.save, "w", encoding="utf-8"))
 
     t0 = time.perf_counter()
     cfg = load_config(a.data_config)
@@ -181,8 +217,7 @@ def main() -> None:
     secs = time.perf_counter() - t0
 
     print("Модель: тарифная формула + нейросетевая поправка (CANN), среднее трёх сетей, ONNX Runtime.")
-    print(f"Тестовая выборка: {len(test):,} полисов — модель их не видела. Прогноз для всех за {secs:.1f} с."
-          .replace(",", " "))
+    print(f"Тестовая выборка: {num(len(test))} полисов — модель их не видела. Прогноз для всех за {secs:.1f} с.")
 
     if a.id is not None:
         if a.id not in set(test["IDpol"]):
