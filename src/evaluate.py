@@ -452,36 +452,101 @@ def partial_dependence(predictors: dict[str, Predictor], models: list[str], samp
 
 
 # --------------------------------------------------------------------------- тяжесть и премия
+SEVERITY_MODELS = ("credibility", "constant", "glm")
+FULL_CREDIBILITY_K = 1082   # ±5 % с вероятностью 90 % (классический стандарт полной достоверности)
+
+
+def credibility_severity(train: pd.DataFrame, cap: float, loading: float,
+                         k: float = FULL_CREDIBILITY_K) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Средний убыток по возрастным группам с поправкой на достоверность (limited fluctuation credibility).
+
+    Средний убыток группы смешивается со средним по портфелю: cred = Z·mean_группы + (1 − Z)·mean_портфеля,
+    Z = min(1, sqrt(n / n_full)), n — число убытков группы, n_full = k · CV² (CV — коэффициент вариации
+    размера убытка). Чем меньше убытков в группе, тем сильнее её оценка притягивается к среднему.
+    Считается только по train, на обрезанных суммах; итог умножается на поправку за крупные убытки.
+    """
+    part, y, w = severity_data(train)
+    yc = np.minimum(y, cap)
+    overall = float((w * yc).sum() / w.sum())
+    cv2 = float(np.average((yc - overall) ** 2, weights=w) / overall ** 2)
+    n_full = k * cv2
+    g = pd.DataFrame({"DrivAgeG": base_features(part)["DrivAgeG"].to_numpy(), "n": w, "amount": w * yc})
+    g = g.groupby("DrivAgeG").sum()
+    g["mean_capped"] = g["amount"] / g["n"]
+    g["Z"] = np.minimum(1.0, np.sqrt(g["n"] / n_full))
+    g["cred_capped"] = g["Z"] * g["mean_capped"] + (1 - g["Z"]) * overall
+    g["factor"] = g["cred_capped"] / overall
+    g["mean_claim"] = g["cred_capped"] * loading
+    return g.drop(columns="amount").reset_index(), {"overall_capped": overall, "cv2": cv2, "n_full": n_full}
+
+
+def severity_tables(df: pd.DataFrame, train: pd.DataFrame, prep: Preprocessor, models_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Сравнение моделей среднего убытка на выборке df: среднее по train, достоверность, GLM Гамма.
+
+    Возвращает метрики и таблицу по возрастным группам (факт и прогноз каждой модели).
+    """
+    with open(models_dir / "glm_sev.json", encoding="utf-8") as f:
+        sev_json = json.load(f)
+    params = pd.Series(sev_json["params"], index=sev_json["columns"])
+    cap, loading = sev_json["cap"], sev_json["large_loss_loading"]
+    part, y_sev, w_sev = severity_data(df)
+    pred_glm = glm_predict(params, prep.glm_matrix(part, GLM_SEV_CATS, GLM_SEV_CONT)) * loading
+    _, tr_y, tr_w = severity_data(train)
+    sev_const = float((tr_w * tr_y).sum() / tr_w.sum())
+    cred, _ = credibility_severity(train, cap, loading)
+    cred_map = cred.set_index("DrivAgeG")["mean_claim"]
+    age = base_features(part)["DrivAgeG"].to_numpy()
+    pred_cred = pd.Series(age).map(cred_map).fillna(sev_const).to_numpy()
+    severity = pd.DataFrame([
+        {"model": "constant_mean", **severity_report(y_sev, np.full(len(y_sev), sev_const), w_sev, cap, loading)},
+        {"model": "credibility_age", **severity_report(y_sev, pred_cred, w_sev, cap, loading)},
+        {"model": "glm_gamma", **severity_report(y_sev, pred_glm, w_sev, cap, loading)},
+    ])
+    g = pd.DataFrame({"DrivAgeG": age, "n": w_sev, "amount": y_sev * w_sev,
+                      "amount_capped": np.minimum(y_sev, cap) * w_sev, "pred": pred_glm * w_sev})
+    g = g.groupby("DrivAgeG").sum()
+    sev_age = pd.DataFrame({"claims": g["n"], "observed_mean": g["amount"] / g["n"],
+                            "observed_mean_capped": g["amount_capped"] / g["n"],
+                            "predicted_mean_glm": g["pred"] / g["n"]}).reset_index()
+    sev_age["predicted_mean_constant"] = sev_const
+    sev_age["predicted_mean_credibility"] = sev_age["DrivAgeG"].map(cred_map).to_numpy()
+    sev_age = sev_age.merge(cred[["DrivAgeG", "n", "Z", "factor"]].rename(columns={"n": "train_claims"}), on="DrivAgeG")
+    return severity, sev_age
+
+
 def severity_and_premium(test: pd.DataFrame, train: pd.DataFrame, prep: Preprocessor, freqs: dict[str, np.ndarray],
-                         seg: pd.DataFrame, models_dir: Path) -> dict[str, pd.DataFrame]:
+                         seg: pd.DataFrame, models_dir: Path, severity_model: str = "constant") -> dict[str, pd.DataFrame]:
+    """Размер убытка и чистая премия.
+
+    severity_model — модель среднего убытка в итоговом тарифе:
+        credibility — средний убыток возрастной группы, сглаженный к среднему по достоверности;
+        constant    — средний убыток по train (одинаковый для всех полисов);
+        glm         — GLM Гамма по возрастной группе водителя.
+    На validation (этап 2) GLM не превзошёл среднее: множители по возрасту, оценённые по малому
+    числу убытков, нестабильны. Поэтому в тарифе — credibility; остальные варианты для сравнения.
+    """
+    if severity_model not in SEVERITY_MODELS:
+        raise ValueError(f"severity_model должен быть одним из {SEVERITY_MODELS}")
     with open(models_dir / "glm_sev.json", encoding="utf-8") as f:
         sev_json = json.load(f)
     params = pd.Series(sev_json["params"], index=sev_json["columns"])
     cap, loading = sev_json["cap"], sev_json["large_loss_loading"]
 
-    # размер убытка на test
-    part, y_sev, w_sev = severity_data(test)
-    pred_sev = glm_predict(params, prep.glm_matrix(part, GLM_SEV_CATS, GLM_SEV_CONT)) * loading
+    severity, sev_age = severity_tables(test, train, prep, models_dir)
     _, tr_y, tr_w = severity_data(train)
     sev_const = float((tr_w * tr_y).sum() / tr_w.sum())
-    severity = pd.DataFrame([
-        {"model": "constant_mean", **severity_report(y_sev, np.full(len(y_sev), sev_const), w_sev, cap, loading)},
-        {"model": "glm_gamma", **severity_report(y_sev, pred_sev, w_sev, cap, loading)},
-    ])
-    age = base_features(part)["DrivAgeG"].to_numpy()
-    sev_age = pd.DataFrame({"DrivAgeG": age, "n": w_sev, "amount": y_sev * w_sev,
-                            "amount_capped": np.minimum(y_sev, cap) * w_sev, "pred": pred_sev * w_sev})
-    sev_age = sev_age.groupby("DrivAgeG").sum()
-    sev_age = pd.DataFrame({"claims": sev_age["n"], "observed_mean": sev_age["amount"] / sev_age["n"],
-                            "observed_mean_capped": sev_age["amount_capped"] / sev_age["n"],
-                            "predicted_mean": sev_age["pred"] / sev_age["n"]}).reset_index()
+    cred, cred_info = credibility_severity(train, cap, loading)
+    cred_map = cred.set_index("DrivAgeG")["mean_claim"]
 
     # чистая премия = частота × средний убыток
     e = test["Exposure"].to_numpy()
     nsev = test["NSev"].to_numpy(float)
     amount = test["ClaimAmount"].to_numpy(float)
     amount_capped = np.where(nsev > 0, np.minimum(amount / np.maximum(nsev, 1), cap) * nsev, 0.0)
-    sev_rate = glm_predict(params, prep.glm_matrix(test, GLM_SEV_CATS, GLM_SEV_CONT)) * loading
+    sev_rates = {"glm": glm_predict(params, prep.glm_matrix(test, GLM_SEV_CATS, GLM_SEV_CONT)) * loading,
+                 "constant": np.full(len(test), sev_const),
+                 "credibility": base_features(test)["DrivAgeG"].map(cred_map).fillna(sev_const).to_numpy()}
+    sev_rate = sev_rates[severity_model]
     rows, deciles, groups = [], {}, []
     for m, f in freqs.items():
         rate = f * sev_rate                  # € в год
@@ -500,17 +565,46 @@ def severity_and_premium(test: pd.DataFrame, train: pd.DataFrame, prep: Preproce
                 "observed": "amount_observed", "predicted": "amount_predicted",
                 "freq_observed": "per_year_observed", "freq_predicted": "per_year_predicted"})
         if m in KEY_MODELS:
-            for var in FAIRNESS_VARS:
-                g = pd.DataFrame({"level": seg[var].to_numpy(), "e": e, "cost": cost, "amount": amount_capped})
-                g = g.groupby("level").sum()
-                groups += [{"variable": var, "level": lvl, "model": m, "exposure": r["e"],
-                            "premium_mean": r["cost"] / r["e"], "observed_per_year_capped": r["amount"] / r["e"] * loading}
-                           for lvl, r in g.iterrows()]
+            for sev_name, sr in sev_rates.items():
+                for var in FAIRNESS_VARS:
+                    g = pd.DataFrame({"level": seg[var].to_numpy(), "e": e, "cost": f * sr * e, "amount": amount_capped})
+                    g = g.groupby("level").sum()
+                    groups += [{"variable": var, "level": lvl, "model": m, "severity": sev_name, "exposure": r["e"],
+                                "premium_mean": r["cost"] / r["e"],
+                                "observed_per_year_capped": r["amount"] / r["e"] * loading}
+                               for lvl, r in g.iterrows()]
+    with open(models_dir / "severity.json", "w", encoding="utf-8") as fh:
+        json.dump({"model": severity_model, "mean_claim": sev_const, "cap": cap, "large_loss_loading": loading,
+                   "credibility": {"by_age": cred_map.to_dict(), "k": FULL_CREDIBILITY_K, **cred_info},
+                   "glm_alternative": "glm_sev.json"}, fh, ensure_ascii=False, indent=2)
     return {"severity": severity, "severity_by_age": sev_age, "premium": pd.DataFrame(rows),
             "premium_deciles": pd.concat(deciles, names=["model"]), "premium_groups": pd.DataFrame(groups)}
 
 
 # --------------------------------------------------------------------------- пайплайн
+def save_val_severity(df: pd.DataFrame, train: pd.DataFrame, prep: Preprocessor, models_dir: Path, reports_dir: Path) -> None:
+    """Сравнение моделей среднего убытка на validation (обоснование выбора модели размера)."""
+    severity, sev_age = severity_tables(df[df["split"] == "val"], train, prep, models_dir)
+    severity.to_csv(reports_dir / "val_severity.csv", index=False)
+    sev_age.to_csv(reports_dir / "val_severity_by_age.csv", index=False)
+
+
+def run_premium(cfg: dict[str, Any]) -> dict[str, pd.DataFrame]:
+    """Только размер убытка и чистая премия (без bootstrap, SHAP и прочего)."""
+    df, _ = load_processed(load_config(cfg["data_config"]))
+    train, test = df[df["split"] == "train"], df[df["split"] == "test"].reset_index(drop=True)
+    models_dir, reports_dir = resolve(cfg["models_dir"]), resolve(cfg["reports_dir"])
+    prep = Preprocessor.load(models_dir / "preprocessor.json")
+    predictors, _ = load_models(models_dir, reports_dir, prep, train)
+    freqs = {m: f(test) for m, f in predictors.items()}
+    prem = severity_and_premium(test, train, prep, freqs, segment_frame(test), models_dir, cfg["severity_model"])
+    for name, table in prem.items():
+        table.to_csv(reports_dir / f"test_{name}.csv", index=(name == "premium_deciles"))
+    save_val_severity(df, train, prep, models_dir, reports_dir)
+    print(prem["premium"].to_string(index=False))
+    return prem
+
+
 def run_evaluation(cfg: dict[str, Any]) -> dict[str, Any]:
     t_start = time.perf_counter()
     set_seed(cfg["seed"])
@@ -576,9 +670,10 @@ def run_evaluation(cfg: dict[str, Any]) -> dict[str, Any]:
     timings["fairness"] = time.perf_counter() - t0
 
     # 6. тяжесть и чистая премия
-    prem = severity_and_premium(test, train, prep, freqs, seg, models_dir)
+    prem = severity_and_premium(test, train, prep, freqs, seg, models_dir, cfg["severity_model"])
     for name, table in prem.items():
         table.to_csv(reports_dir / f"test_{name}.csv", index=(name == "premium_deciles"))
+    save_val_severity(df, train, prep, models_dir, reports_dir)
 
     # 4. интерпретация
     t0 = time.perf_counter()
@@ -625,8 +720,10 @@ def run_evaluation(cfg: dict[str, Any]) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Итоговая оценка моделей на test")
     parser.add_argument("--config", default="configs/evaluate.yaml")
+    parser.add_argument("--only", choices=["premium"], help="пересчитать только размер убытка и премию")
     args = parser.parse_args()
-    run_evaluation(load_config(args.config))
+    cfg = load_config(args.config)
+    run_premium(cfg) if args.only == "premium" else run_evaluation(cfg)
 
 
 if __name__ == "__main__":

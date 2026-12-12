@@ -60,3 +60,19 @@ def test_raw_encoding_roundtrip():
     for c in ["Area", "VehBrand", "VehGas", "Region"]:
         assert (back[c].to_numpy() == df[c].to_numpy()).all()
     assert np.allclose(back["BonusMalus"], df["BonusMalus"])
+
+
+def test_credibility_shrinks_small_groups():
+    from src.evaluate import credibility_severity
+
+    rng = np.random.default_rng(0)
+    n = 6000
+    df = _policies(n)
+    df["DrivAge"] = np.where(np.arange(n) < 60, 19, 45)        # маленькая группа молодых
+    df["NSev"] = 1
+    df["ClaimAmount"] = rng.gamma(1.0, 1500, n) * np.where(df["DrivAge"] == 19, 2.0, 1.0)
+    table, info = credibility_severity(df, cap=1e9, loading=1.0)
+    t = table.set_index("DrivAgeG")
+    assert 0 < t.loc["18-20", "Z"] < t.loc["41-50", "Z"] <= 1
+    young = t.loc["18-20"]
+    assert info["overall_capped"] < young["cred_capped"] < young["mean_capped"]
