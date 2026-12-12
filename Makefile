@@ -1,4 +1,4 @@
-.PHONY: install data test api docker-up docker-down evaluate export
+.PHONY: install data test api docker-up docker-down evaluate export app
 
 install:
 	python -m pip install -r requirements.txt
@@ -23,3 +23,6 @@ evaluate:
 
 export:
 	python -m src.export_onnx --config configs/export.yaml
+
+app:
+	python -m src.app

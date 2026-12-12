@@ -49,6 +49,8 @@ python -m src.baseline --config configs/baseline.yaml   # baseline-модели 
 python -m src.train --config configs/train.yaml         # нейросети, 13 конфигураций × 3 seed (или notebooks/03_experiments.ipynb)
 python -m src.evaluate --config configs/evaluate.yaml   # итоговая оценка на test (или notebooks/04_evaluation.ipynb)
 python -m src.export_onnx --config configs/export.yaml  # экспорт в ONNX, эквивалентность, latency (или notebooks/05_onnx.ipynb)
+python -m src.app                                     # демонстрация в терминале: полисы test → прогноз → факт, сравнение по группам
+python -m src.inference --age 70 --bm 76              # прогноз для своего полиса
 pytest                                          # автотесты
 ```
 
@@ -71,7 +73,7 @@ curl http://localhost:8000/health
 configs/      конфигурации данных и экспериментов (YAML)
 data/         описание данных; сами данные скачиваются скриптом
 notebooks/    01_eda, 02_baseline, 03_experiments, 04_evaluation, 05_onnx
-src/          data, model, train, evaluate, export_onnx, inference, api
+src/          data, model, train, evaluate, export_onnx, inference, app, api
 models/       веса, ONNX-модель, model card
 web/          интерфейс
 tests/        автотесты
