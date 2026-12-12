@@ -153,3 +153,85 @@ class FrequencyModel:
                 "member_freq": out["member_freq"].astype(float), "glm_freq": glm_freq,
                 "correction": out["freq"].astype(float) / glm_freq, "inputs": x,
                 "inference_ms": (time.perf_counter() - t0) * 1000}
+
+
+# --------------------------------------------------------------------------- демонстрация из терминала
+
+DEMO_POLICIES = [
+    {"VehPower": 6, "VehAge": 2, "DrivAge": 45, "BonusMalus": 50, "Density": 800,
+     "Area": "C", "VehBrand": "B12", "VehGas": "Diesel", "Region": "R24"},
+    {"VehPower": 7, "VehAge": 10, "DrivAge": 20, "BonusMalus": 100, "Density": 5000,
+     "Area": "E", "VehBrand": "B1", "VehGas": "Regular", "Region": "R11"},
+    {"VehPower": 5, "VehAge": 12, "DrivAge": 70, "BonusMalus": 76, "Density": 300,
+     "Area": "B", "VehBrand": "B2", "VehGas": "Regular", "Region": "R82"},
+]
+
+
+def age_group(age: float) -> str:
+    edges, labels = GLM_BINS["DrivAge"]
+    return labels[int(np.digitize(age, edges[1:-1], right=True))]
+
+
+def explain(fm: FrequencyModel, policies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Прогноз и его разложение для показа: формула × поправка сети, риск-скор, чистая премия."""
+    r = fm.predict(policies)
+    card = json.loads((fm.models_dir / "model_card.json").read_text(encoding="utf-8"))
+    quantiles = np.asarray(card["risk_score_quantiles"])
+    sev = json.loads((fm.models_dir / "severity.json").read_text(encoding="utf-8"))
+    by_age = sev.get("credibility", {}).get("by_age", {})
+    out = []
+    for i, p in enumerate(policies):
+        claim = by_age.get(age_group(p["DrivAge"]), sev["mean_claim"])
+        out.append({
+            "freq": r["freq"][i], "glm_freq": r["glm_freq"][i], "correction": r["correction"][i],
+            "members": r["member_freq"][i].tolist(),
+            "risk_score": int(np.clip(np.searchsorted(quantiles, r["freq"][i]) - 1, 0, 100)),
+            "mean_claim": claim, "premium": r["freq"][i] * claim,
+        })
+    return out
+
+
+def main() -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Прогноз частоты убытков ОСАГО через ONNX Runtime")
+    ap.add_argument("--models", default="models")
+    ap.add_argument("--age", type=float, help="возраст водителя (без параметров — три примера полисов)")
+    ap.add_argument("--bm", type=float, default=100, help="бонус-малус, 50–230")
+    ap.add_argument("--power", type=float, default=6)
+    ap.add_argument("--veh-age", type=float, default=5)
+    ap.add_argument("--density", type=float, default=1000)
+    ap.add_argument("--area", default="C")
+    ap.add_argument("--brand", default="B1")
+    ap.add_argument("--gas", default="Regular", choices=["Regular", "Diesel"])
+    ap.add_argument("--region", default="R24")
+    a = ap.parse_args()
+
+    if a.age is None:
+        policies = DEMO_POLICIES
+    else:
+        policies = [{"VehPower": a.power, "VehAge": a.veh_age, "DrivAge": a.age, "BonusMalus": a.bm,
+                     "Density": a.density, "Area": a.area, "VehBrand": a.brand, "VehGas": a.gas, "Region": a.region}]
+    fm = FrequencyModel(a.models)
+    for p in policies:
+        errors = validate_policy(p, fm.encoder.cat_vocab)
+        if errors:
+            raise SystemExit("Ошибка во входе: " + "; ".join(errors))
+    t0 = time.perf_counter()
+    res = explain(fm, policies)
+    ms = (time.perf_counter() - t0) * 1000
+
+    for p, r in zip(policies, res):
+        print(f"\nВодитель {p['DrivAge']:.0f} лет, BM {p['BonusMalus']:.0f}, мощность {p['VehPower']:.0f}, "
+              f"машине {p['VehAge']:.0f} лет, {p['VehGas']}, {p['VehBrand']}, регион {p['Region']}")
+        print(f"  Тарифная формула:       {r['glm_freq']:.3f} аварии в год")
+        print(f"  Поправка нейросети:     ×{r['correction']:.2f}")
+        print(f"  Итог CANN:              {r['freq']:.3f} аварии в год (примерно одна авария за {1 / r['freq']:.0f} лет)")
+        print(f"  Три сети ансамбля:      " + " / ".join(f"{v:.3f}" for v in r["members"]))
+        print(f"  Риск-скор:              {r['risk_score']} из 100 (рискованнее {r['risk_score']} % полисов)")
+        print(f"  Чистая премия:          {r['premium']:.0f} € в год (средний убыток {r['mean_claim']:.0f} €)")
+    print(f"\nВремя расчёта: {ms:.1f} мс на {len(policies)} полис(а), ONNX Runtime, CPU")
+
+
+if __name__ == "__main__":
+    main()
