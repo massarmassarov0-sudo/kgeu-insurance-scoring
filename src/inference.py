@@ -194,6 +194,9 @@ def explain(fm: FrequencyModel, policies: list[dict[str, Any]]) -> list[dict[str
 def main() -> None:
     import argparse
 
+    import sys
+
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows: вывод в файл иначе идёт в cp1251
     ap = argparse.ArgumentParser(description="Прогноз частоты убытков ОСАГО через ONNX Runtime")
     ap.add_argument("--models", default="models")
     ap.add_argument("--age", type=float, help="возраст водителя (без параметров — три примера полисов)")

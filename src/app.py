@@ -154,6 +154,9 @@ def band(series: pd.Series, lo: float, hi: float) -> pd.Series:
 # --------------------------------------------------------------------------- запуск
 
 def main() -> None:
+    import sys
+
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows: вывод в файл иначе идёт в cp1251
     ap = argparse.ArgumentParser(description="Прогноз частоты аварий для реальных полисов тестовой выборки")
     ap.add_argument("--models", default="models")
     ap.add_argument("--data-config", default="configs/data.yaml")
