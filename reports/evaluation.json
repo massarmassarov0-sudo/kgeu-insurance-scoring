@@ -1,0 +1,83 @@
+{
+  "config": {
+    "data_config": "configs/data.yaml",
+    "models_dir": "models",
+    "reports_dir": "reports",
+    "seed": 42,
+    "bootstrap": {
+      "n": 1000
+    },
+    "errors": {
+      "n_each": 5,
+      "n_disagree": 3,
+      "min_exposure": 0.5
+    },
+    "pdp": {
+      "n_rows": 5000
+    },
+    "permutation": {
+      "repeats": 3
+    },
+    "shap": {
+      "enabled": true,
+      "n_explain": 500,
+      "n_background": 100,
+      "max_evals": 200
+    }
+  },
+  "env": {
+    "python": "3.11.9",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "numpy": "2.4.6",
+    "pandas": "3.1.2",
+    "sklearn": "1.9.1",
+    "statsmodels": "0.15.0",
+    "catboost": "1.2.10",
+    "torch": "2.14.1+cu126",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0",
+    "shap": "0.51.0"
+  },
+  "test_rows": 101384,
+  "test_claims": 3901,
+  "test_exposure": 53454.45165281832,
+  "freq_const_train": 0.07393189994738456,
+  "final_model": {
+    "type": "ensemble",
+    "experiment": "E3_cann_glm_trainable",
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "val_metrics": {
+      "poisson_deviance": 0.23873074576547304,
+      "d2": 0.052458418085103764,
+      "gini": 0.3068867267775225,
+      "ae_ratio": 1.0064447194417827
+    }
+  },
+  "e2_experiment": "E2_mlp_onehot",
+  "models": [
+    "E0_constant",
+    "E1_glm_poisson",
+    "E2_mlp_ensemble",
+    "E3_cann_final",
+    "CB_catboost"
+  ],
+  "shap": {
+    "computed": true,
+    "n_explain": 500,
+    "n_background": 100,
+    "max_evals": 200
+  },
+  "timings_sec": {
+    "predict_test": 1.8,
+    "bootstrap": 55.8,
+    "fairness": 32.6,
+    "pdp": 11.9,
+    "permutation": 27.3,
+    "shap": 510.3,
+    "total": 644.7
+  }
+}
