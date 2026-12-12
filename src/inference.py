@@ -1,0 +1,155 @@
+"""Инференс через ONNX Runtime: признаки полиса → частота убытков.
+
+Модуль не зависит от pandas и PyTorch (в Docker-образе только numpy и onnxruntime).
+Предобработка повторяет src/features.py и читает параметры, подобранные на train,
+из models/preprocessor.json; соответствие проверяется автотестом и при экспорте.
+
+Входы ONNX-модели:
+    x_num  float32 [batch, 5]   — стандартизованные VehPower, VehAge, DrivAge, log(BonusMalus), log(Density);
+    x_cat  int64   [batch, 4]   — индексы Area, VehBrand, VehGas, Region в словаре (0 — неизвестное значение);
+    x_glm  float32 [batch, 48]  — строка матрицы тарифной формулы (константа, логарифмы, dummy-признаки).
+Выходы:
+    log_freq     float32 [batch]     — логарифм ожидаемой частоты убытков в год;
+    freq         float32 [batch]     — ожидаемая частота убытков в год (ансамбль);
+    member_freq  float32 [batch, K]  — частота по каждой сети ансамбля.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+import numpy as np
+
+NUM_FEATURES = ["VehPower", "VehAge", "DrivAge", "BonusMalus", "Density"]
+CAT_FEATURES = ["Area", "VehBrand", "VehGas", "Region"]
+FEATURES = NUM_FEATURES + CAT_FEATURES
+
+# Интервалы тарифной формулы — как в src/features.py (GLM_BINS, GLM_VEHPOWER_MAX)
+GLM_BINS = {
+    "VehAge": ([-1, 0, 10, np.inf], ["0", "1-10", "11+"]),
+    "DrivAge": ([0, 20, 25, 30, 40, 50, 70, np.inf], ["18-20", "21-25", "26-30", "31-40", "41-50", "51-70", "71+"]),
+}
+GLM_VEHPOWER_MAX = 9
+
+# Допустимые значения входа (проверка в API): диапазоны шире, чем ограничение CLIP при обучении
+VALID_RANGES = {"VehPower": (1, 30), "VehAge": (0, 100), "DrivAge": (18, 100), "BonusMalus": (50, 350),
+                "Density": (1, 100000)}
+
+
+class PolicyEncoder:
+    """Признаки полиса → входы ONNX-модели. Параметры — из models/preprocessor.json."""
+
+    def __init__(self, preprocessor: Mapping[str, Any], glm_columns: list[str]):
+        self.clip = {k: tuple(v) for k, v in preprocessor["clip"].items()}
+        self.nn_num = list(preprocessor["nn_num"])
+        self.nn_cat = list(preprocessor["nn_cat"])
+        self.num_mean = preprocessor["num_mean"]
+        self.num_std = preprocessor["num_std"]
+        self.cat_index = {c: {v: i + 1 for i, v in enumerate(vocab)} for c, vocab in preprocessor["cat_vocab"].items()}
+        self.cat_vocab = preprocessor["cat_vocab"]
+        self.glm_columns = list(glm_columns)
+
+    @classmethod
+    def from_dir(cls, models_dir: str | Path = "models") -> "PolicyEncoder":
+        d = Path(models_dir)
+        prep = json.loads((d / "preprocessor.json").read_text(encoding="utf-8"))
+        glm = json.loads((d / "glm_freq.json").read_text(encoding="utf-8"))
+        return cls(prep, glm["columns"])
+
+    # ------------------------------------------------------------------ признаки
+    def base(self, policies: Iterable[Mapping[str, Any]]) -> dict[str, np.ndarray]:
+        """Общие преобразования (как features.base_features)."""
+        rows = list(policies)
+        raw = {c: np.array([float(r[c]) for r in rows]) for c in NUM_FEATURES}
+        b: dict[str, np.ndarray] = {}
+        for col, (lo, hi) in self.clip.items():
+            b[col] = np.clip(raw[col], lo, hi)
+        b["logBonusMalus"] = np.log(b["BonusMalus"])
+        b["logDensity"] = np.log(np.maximum(raw["Density"], 1.0))
+        for col in CAT_FEATURES:
+            b[col] = np.array([str(r[col]).strip("'\" ") for r in rows], dtype=object)
+        b["VehPowerG"] = np.minimum(raw["VehPower"], GLM_VEHPOWER_MAX).astype(int).astype(str).astype(object)
+        for col, (edges, labels) in GLM_BINS.items():
+            idx = np.digitize(raw[col], edges[1:-1], right=True)    # интервалы (a, b], как pd.cut
+            b[col + "G"] = np.asarray(labels, dtype=object)[idx]
+        return b
+
+    def encode(self, policies: Iterable[Mapping[str, Any]]) -> dict[str, np.ndarray]:
+        b = self.base(policies)
+        n = len(b["BonusMalus"])
+        x_num = np.stack([(b[c] - self.num_mean[c]) / self.num_std[c] for c in self.nn_num], axis=1).astype(np.float32)
+        x_cat = np.stack([np.array([self.cat_index[c].get(v, 0) for v in b[c]], dtype=np.int64) for c in self.nn_cat], axis=1)
+        x_glm = np.empty((n, len(self.glm_columns)), dtype=np.float64)
+        for j, name in enumerate(self.glm_columns):
+            if name == "const":
+                x_glm[:, j] = 1.0
+            elif "=" in name:
+                col, lvl = name.split("=", 1)
+                x_glm[:, j] = b[col] == lvl
+            else:
+                x_glm[:, j] = b[name]
+        return {"x_num": x_num, "x_cat": x_cat.reshape(n, len(self.nn_cat)), "x_glm": x_glm}
+
+
+def validate_policy(policy: Mapping[str, Any], cat_vocab: Mapping[str, list[str]] | None = None) -> list[str]:
+    """Список ошибок во входных данных полиса (пустой — всё в порядке)."""
+    errors = []
+    for c in NUM_FEATURES:
+        if c not in policy or policy[c] is None or policy[c] == "":
+            errors.append(f"не указан признак {c}")
+            continue
+        try:
+            v = float(policy[c])
+        except (TypeError, ValueError):
+            errors.append(f"{c}: ожидается число, получено {policy[c]!r}")
+            continue
+        lo, hi = VALID_RANGES[c]
+        if not (lo <= v <= hi) or not np.isfinite(v):
+            errors.append(f"{c} = {v:g} вне допустимого диапазона [{lo}, {hi}]")
+    for c in CAT_FEATURES:
+        if c not in policy or policy[c] in (None, ""):
+            errors.append(f"не указан признак {c}")
+        elif cat_vocab is not None and str(policy[c]) not in cat_vocab[c]:
+            errors.append(f"{c} = {policy[c]!r}: неизвестное значение, допустимы {', '.join(cat_vocab[c])}")
+    return errors
+
+
+class FrequencyModel:
+    """ONNX-модель частоты убытков вместе с предобработкой."""
+
+    def __init__(self, models_dir: str | Path = "models", model_file: str = "model.onnx",
+                 providers: list[str] | None = None, intra_op_threads: int | None = None):
+        import onnxruntime as ort
+
+        self.models_dir = Path(models_dir)
+        path = self.models_dir / model_file
+        if not path.exists():
+            raise FileNotFoundError(f"ONNX-модель не найдена: {path}")
+        options = ort.SessionOptions()
+        if intra_op_threads:
+            options.intra_op_num_threads = intra_op_threads
+        self.session = ort.InferenceSession(str(path), options, providers=providers or ["CPUExecutionProvider"])
+        self.encoder = PolicyEncoder.from_dir(self.models_dir)
+        glm = json.loads((self.models_dir / "glm_freq.json").read_text(encoding="utf-8"))
+        self.glm_params = np.asarray(glm["params"], dtype=np.float64)
+        meta = self.session.get_modelmeta().custom_metadata_map
+        self.metadata = {k: (json.loads(v) if v.startswith(("[", "{")) else v) for k, v in meta.items()}
+
+    def run(self, inputs: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
+        feed = {"x_num": inputs["x_num"], "x_cat": inputs["x_cat"], "x_glm": inputs["x_glm"].astype(np.float32)}
+        names = [o.name for o in self.session.get_outputs()]
+        return dict(zip(names, self.session.run(None, feed)))
+
+    def predict(self, policies: Iterable[Mapping[str, Any]]) -> dict[str, np.ndarray]:
+        """Частота убытков в год по итоговой модели и по тарифной формуле (для объяснения)."""
+        t0 = time.perf_counter()
+        x = self.encoder.encode(policies)
+        out = self.run(x)
+        glm_freq = np.exp(x["x_glm"] @ self.glm_params)
+        return {"freq": out["freq"].astype(float), "log_freq": out["log_freq"].astype(float),
+                "member_freq": out["member_freq"].astype(float), "glm_freq": glm_freq,
+                "correction": out["freq"].astype(float) / glm_freq, "inputs": x,
+                "inference_ms": (time.perf_counter() - t0) * 1000}

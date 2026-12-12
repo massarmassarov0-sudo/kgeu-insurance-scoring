@@ -1,0 +1,18 @@
+# Этап 5: экспорт итоговой модели в ONNX, эквивалентность, latency.
+#   python -m src.export_onnx --config configs/export.yaml
+# Требует: models/model.pt, preprocessor.json, glm_freq.json (этапы 2–3).
+
+data_config: configs/data.yaml
+models_dir: models
+reports_dir: reports
+seed: 42
+opset: 17
+tolerance: 1.0e-3            # допуск расхождения PyTorch и ONNX для вещественного выхода (методичка, п. 3.5)
+batch_sizes: [1, 2, 17, 256, 4096]   # + вся validation
+
+latency:
+  batch_sizes: [1, 32, 1024]
+  runs: [1000, 500, 100]     # число замеров для каждого размера batch
+  warmup: 20                 # прогревочных запусков (не учитываются)
+  ort_threads: 1             # потоков ONNX Runtime (как в контейнере с одним ядром)
+  torch_threads: 1

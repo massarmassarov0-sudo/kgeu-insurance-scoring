@@ -26,7 +26,7 @@ MLP с эмбеддингами → CANN (GLM + нейросетевая поп�
 | 2. Baseline: константа, GLM Пуассона, CatBoost, GLM тяжести | готово |
 | 3. Нейросети: MLP, CANN, эксперименты, ансамбль | готово |
 | 4. Оценка на тесте, анализ ошибок, SHAP, fairness | готово |
-| 5. Экспорт в ONNX, эквивалентность, latency | — |
+| 5. Экспорт в ONNX, эквивалентность, latency | в работе |
 | 6. Web-приложение, Docker, тесты | каркас |
 | 7. Экономическая часть | — |
 
@@ -48,6 +48,7 @@ jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb   # E
 python -m src.baseline --config configs/baseline.yaml   # baseline-модели (или notebooks/02_baseline.ipynb)
 python -m src.train --config configs/train.yaml         # нейросети, 13 конфигураций × 3 seed (или notebooks/03_experiments.ipynb)
 python -m src.evaluate --config configs/evaluate.yaml   # итоговая оценка на test (или notebooks/04_evaluation.ipynb)
+python -m src.export_onnx --config configs/export.yaml  # экспорт в ONNX, эквивалентность, latency (или notebooks/05_onnx.ipynb)
 pytest                                          # автотесты
 ```
 
@@ -69,7 +70,7 @@ curl http://localhost:8000/health
 ```
 configs/      конфигурации данных и экспериментов (YAML)
 data/         описание данных; сами данные скачиваются скриптом
-notebooks/    01_eda, 02_baseline, 03_experiments, 04_evaluation
+notebooks/    01_eda, 02_baseline, 03_experiments, 04_evaluation, 05_onnx
 src/          data, model, train, evaluate, export_onnx, inference, api
 models/       веса, ONNX-модель, model card
 web/          интерфейс
