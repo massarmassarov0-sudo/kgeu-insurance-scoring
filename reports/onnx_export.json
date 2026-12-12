@@ -1,0 +1,94 @@
+{
+  "config": {
+    "data_config": "configs/data.yaml",
+    "models_dir": "models",
+    "reports_dir": "reports",
+    "seed": 42,
+    "opset": 17,
+    "tolerance": 0.001,
+    "batch_sizes": [
+      1,
+      2,
+      17,
+      256,
+      4096
+    ],
+    "latency": {
+      "batch_sizes": [
+        1,
+        32,
+        1024
+      ],
+      "runs": [
+        1000,
+        500,
+        100
+      ],
+      "warmup": 20,
+      "ort_threads": 1,
+      "torch_threads": 1
+    }
+  },
+  "exporter": "torchscript",
+  "sizes_kb": {
+    "model_pt_kb": 56.611328125,
+    "model_onnx_kb": 54.9462890625
+  },
+  "equivalence_passed": true,
+  "preprocessing_equivalence": {
+    "x_num_max_abs_diff": 0.0,
+    "x_cat_mismatches": 0,
+    "x_glm_max_abs_diff": 0.0
+  },
+  "val_metrics": {
+    "pytorch": {
+      "poisson_deviance": 0.23873074518081575,
+      "d2": 0.05245842040565574,
+      "gini": 0.3068867039566112,
+      "mae": 0.07210395324680079,
+      "rmse": 0.20193347629738834,
+      "ae_ratio": 1.0064448037968423
+    },
+    "onnx": {
+      "poisson_deviance": 0.23873074571322456,
+      "d2": 0.05245841829248221,
+      "gini": 0.3068867319694011,
+      "mae": 0.07210395548688536,
+      "rmse": 0.20193347644800552,
+      "ae_ratio": 1.0064447420502698
+    }
+  },
+  "quantization": {
+    "applied_to_final_model": false,
+    "size_kb": 45.330078125,
+    "freq_max_abs_diff_vs_fp32": 0.13496887683868408,
+    "freq_max_rel_diff_vs_fp32": 0.22158572460162926,
+    "val_metrics": {
+      "poisson_deviance": 0.2389788364301302,
+      "d2": 0.05147372623029556,
+      "gini": 0.3048533270549435,
+      "mae": 0.07067547994028776,
+      "rmse": 0.20193770478574383,
+      "ae_ratio": 1.0528216293223942
+    }
+  },
+  "providers_available": [
+    "AzureExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "onnxruntime": "1.32.0",
+  "torch": "2.14.1+cu126",
+  "env": {
+    "python": "3.11.9",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "numpy": "2.4.6",
+    "pandas": "3.1.2",
+    "sklearn": "1.9.1",
+    "statsmodels": "0.15.0",
+    "catboost": "1.2.10",
+    "torch": "2.14.1+cu126",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0",
+    "shap": "0.51.0"
+  }
+}
