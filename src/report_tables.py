@@ -26,6 +26,42 @@ def _arch(exp: dict) -> dict[str, str]:
             "weight_decay": exp["weight_decay"]}
 
 
+def _num(x: float) -> str:
+    return f"{x:g}".replace(".", ",")
+
+
+def experiment_description(exp: dict, defaults: dict) -> str:
+    """Короткое русское описание эксперимента: тип модели и отличия от настроек по умолчанию."""
+    parts = []
+    if exp["cann"]:
+        parts.append("CANN, формула " + ("дообучается" if exp["glm_trainable"] else "заморожена"))
+    else:
+        parts.append("обычная сеть")
+    if exp["hidden"] != defaults["hidden"]:
+        parts.append("слои " + "→".join(str(h) for h in exp["hidden"]))
+    if exp["dropout"] != defaults["dropout"]:
+        parts.append(f"dropout {_num(exp['dropout'])}")
+    if exp["emb_dim"] == 0:
+        parts.append("one-hot вместо эмбеддингов")
+    elif exp["emb_dim"] != defaults["emb_dim"]:
+        parts.append(f"эмбеддинги {exp['emb_dim']}")
+    if exp["lr"] != defaults["lr"] or "lr" in exp["name"]:
+        parts.append(f"шаг {_num(exp['lr'])}")
+    if exp["batch_size"] != defaults["batch_size"]:
+        parts.append(f"batch {exp['batch_size']}")
+    if exp["weight_decay"] != defaults["weight_decay"]:
+        parts.append(f"штраф весов ×{exp['weight_decay'] / defaults['weight_decay']:g}")
+    if len(parts) == 1 and not exp["cann"]:
+        parts.append("всё по умолчанию")
+    return ", ".join(parts)
+
+
+def experiment_labels(train_cfg: dict) -> dict[str, str]:
+    """Подписи для графиков: «код эксперимента» + строка с русским описанием."""
+    d = train_cfg["defaults"]
+    return {e["name"]: f"{e['name']}\n{experiment_description({**d, **e}, d)}" for e in train_cfg["experiments"]}
+
+
 def experiments_table(train_cfg: dict, reports_dir) -> pd.DataFrame:
     exps = {e["name"]: {**train_cfg["defaults"], **e} for e in train_cfg["experiments"]}
     runs = pd.read_csv(reports_dir / "experiments_runs.csv")
