@@ -11,6 +11,7 @@
     python -m research.e5.e5 --group optuna     # автоматический подбор (нужен pip install optuna)
     python -m research.e5.e5 --group optuna2 --trials 30   # второй круг вокруг победителя, 2 seed на вариант
     python -m research.e5.e5 --group final      # лучшая найденная конфигурация × 10 seed, ансамбль
+    python -m research.e5.e5 --group testcheck  # однократная проверка на test (3 seed, сравнение с текущей CANN и CatBoost)
     python -m research.e5.e5 --report           # только пересобрать сводку и графики
 
 Результаты: research/e5/results/ (runs.csv, summary.csv, ensembles.csv, ensemble_size.csv, curves_*.png).
@@ -388,9 +389,69 @@ def run_optuna2(data: dict, device: torch.device, n_trials: int) -> None:
     print(f"\nЛучшее во втором круге: val (среднее 2 seed) {study.best_value:.5f}\n{json.dumps(best, ensure_ascii=False, indent=2)}")
 
 
+def run_testcheck(data: dict, device: torch.device, spec_path: Path, n_boot: int) -> None:
+    """Однократная проверка на test. Решение зафиксировано заранее: конфигурация из spec_path,
+    ансамбль из 3 сетей (seed 42, 43, 44). По итогам ничего не подкручиваем."""
+    from src.baseline import glm_predict
+    from src.data import group_ids, load_processed
+    from src.evaluate import bootstrap_metrics, cb_freq, nn_freq
+    from src.features import GLM_FREQ_CATS
+    from src.train import load_model
+    from catboost import CatBoostRegressor
+
+    cfg = load_config("configs/train.yaml")
+    df, _ = load_processed(load_config(cfg["data_config"]))
+    test_df = df[df["split"] == "test"].reset_index(drop=True)
+    prep, glm = data["prep"], data["glm"]
+    test = Split(prep, test_df, glm["columns"], device)
+    y, e = test.y_np, test.exposure
+    mu_null = data["freq_const"] * e
+
+    spec = Spec(**json.loads(spec_path.read_text(encoding="utf-8")))
+    spec = replace(spec, name="test_" + spec.name)
+    members = []
+    for seed in (42, 43, 44):
+        model, _, info = fit(spec, seed, data, device)
+        members.append(predict(model, test))
+        print(f"→ seed {seed}: лучшая эпоха {info['best_epoch']}")
+    new = "E5_new_cann"
+    freqs = {
+        "E0_constant": np.full(len(test_df), data["freq_const"]),
+        "E1_glm_poisson": glm_predict(pd.Series(glm["params"], index=glm["columns"]),
+                                      prep.glm_matrix(test_df, GLM_FREQ_CATS)),
+    }
+    old, _ = load_model(resolve_path("models/model.pt"))
+    freqs["E3_cann_old"] = nn_freq(old.cpu(), prep, test_df, glm["columns"])
+    cb = CatBoostRegressor()
+    cb.load_model(str(resolve_path("models/catboost_freq.cbm")))
+    freqs["CB_catboost"] = cb_freq(cb, prep, test_df)
+    freqs[new] = np.mean(members, axis=0)
+    for i, m in enumerate(members):
+        freqs[f"E5 seed {42 + i}"] = m
+
+    rows = [{"model": k, **frequency_report(y, f * e, e, mu_null)} for k, f in freqs.items()]
+    table = pd.DataFrame(rows)
+    table.to_csv(OUT / "test_check_metrics.csv", index=False)
+    main_freqs = {k: v for k, v in freqs.items() if not k.startswith("E5 seed")}
+    boot = bootstrap_metrics(y, e, main_freqs, mu_null, group_ids(test_df), n_boot,
+                             np.random.default_rng(42), ref=new)
+    boot.to_csv(OUT / "test_check_bootstrap.csv", index=False)
+    pd.set_option("display.width", 200)
+    print("\nTEST:")
+    print(table[["model", "poisson_deviance", "d2", "gini", "ae_ratio"]].round(5).to_string(index=False))
+    b = boot[boot["metric"] == "poisson_deviance"]
+    print("\nBootstrap: разность девиации (модель − новая CANN), 95 % ДИ, доля выборок, где новая лучше:")
+    print(b[["model", "diff_vs_final", "diff_ci_low", "diff_ci_high", "share_final_better"]].round(5).to_string(index=False))
+
+
+def resolve_path(rel: str) -> Path:
+    from src.config import resolve
+    return resolve(rel)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--group", choices=["ensemble", "reg", "ple", "extra", "optuna", "optuna2", "final"])
+    ap.add_argument("--group", choices=["ensemble", "reg", "ple", "extra", "optuna", "optuna2", "final", "testcheck"])
     ap.add_argument("--trials", type=int, default=40, help="число вариантов для Optuna")
     ap.add_argument("--final-spec", default=None, help="json-файл конфигурации для final (по умолчанию optuna_best.json)")
     ap.add_argument("--seeds", type=int, default=10, help="число seed для final")
@@ -407,12 +468,14 @@ def main() -> None:
         run_optuna(data, device, a.trials)
     elif a.group == "optuna2":
         run_optuna2(data, device, a.trials)
+    elif a.group == "testcheck":
+        run_testcheck(data, device, Path(a.final_spec) if a.final_spec else OUT / "optuna2_best.json", 1000)
     elif a.group == "final":
         path = Path(a.final_spec) if a.final_spec else OUT / "optuna_best.json"
         spec = Spec(**json.loads(path.read_text(encoding="utf-8")))
         spec = replace(spec, name="final_" + spec.name)
         run([spec], list(range(42, 42 + a.seeds)), data, device)
-    if a.group not in ("optuna", "optuna2"):
+    if a.group not in ("optuna", "optuna2", "testcheck"):
         report(data)
 
 
