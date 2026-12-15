@@ -1,0 +1,20 @@
+{
+  "name": "final_optuna2_best",
+  "hidden": [
+    64
+  ],
+  "dropout": 0.4419137274213098,
+  "emb_dim": 4,
+  "num_enc": "both",
+  "ple_bins": 96,
+  "ple_dim": 16,
+  "ple_mode": "quantile",
+  "cann": true,
+  "glm_trainable": true,
+  "lr": 0.0019892825566444235,
+  "weight_decay": 0.0005013420191604178,
+  "batch_size": 2048,
+  "sched": "plateau",
+  "max_epochs": 60,
+  "patience": 8
+}
