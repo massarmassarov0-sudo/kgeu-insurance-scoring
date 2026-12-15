@@ -8,6 +8,7 @@
     python -m research.e5.e5 --group reg        # регуляризация и долгое обучение (dropout, weight decay, cosine)
     python -m research.e5.e5 --group ple        # эмбеддинги числовых признаков (piecewise-linear encoding)
     python -m research.e5.e5 --group optuna     # автоматический подбор (нужен pip install optuna)
+    python -m research.e5.e5 --group optuna2 --trials 30   # второй круг вокруг победителя, 2 seed на вариант
     python -m research.e5.e5 --group final      # лучшая найденная конфигурация × 10 seed, ансамбль
     python -m research.e5.e5 --report           # только пересобрать сводку и графики
 
@@ -318,9 +319,48 @@ def run_optuna(data: dict, device: torch.device, n_trials: int) -> None:
     print(f"\nЛучшее в Optuna: val {study.best_value:.5f}\n{json.dumps(best, ensure_ascii=False, indent=2)}")
 
 
+def run_optuna2(data: dict, device: torch.device, n_trials: int) -> None:
+    """Второй круг: узкий поиск вокруг победителя первого (PLE, 1 слой, сильный dropout).
+    Каждый вариант учится на двух seed, оценка — среднее: так меньше шанс выбрать «везучий» seed."""
+    import optuna
+
+    def objective(trial):
+        n_layers = trial.suggest_int("n_layers", 1, 2)
+        width = trial.suggest_categorical("width", [64, 128, 256])
+        spec = replace(
+            BASE, name=f"optuna2_{trial.number}",
+            hidden=[width] if n_layers == 1 else [width, width // 2],
+            dropout=trial.suggest_float("dropout", 0.2, 0.5),
+            lr=trial.suggest_float("lr", 5e-4, 2e-3, log=True),
+            weight_decay=trial.suggest_float("weight_decay", 1e-5, 1e-3, log=True),
+            num_enc=trial.suggest_categorical("num_enc", ["ple", "both"]),
+            ple_bins=trial.suggest_categorical("ple_bins", [32, 48, 64, 96]),
+            ple_dim=trial.suggest_categorical("ple_dim", [8, 16]),
+            max_epochs=60, patience=8)
+        devs = []
+        for seed in (42, 43):
+            _, hist, info = fit(spec, seed, data, device)
+            devs.append(float(hist["val_deviance"].min()))
+            trial.report(float(np.mean(devs)), len(devs))
+        trial.set_user_attr("spec", asdict(spec))
+        trial.set_user_attr("devs", devs)
+        return float(np.mean(devs))
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=7))
+    study.enqueue_trial({"n_layers": 1, "width": 64, "dropout": 0.29, "lr": 1.05e-3, "weight_decay": 4e-5,
+                         "num_enc": "ple", "ple_bins": 32, "ple_dim": 8})      # победитель первого круга
+    study.optimize(objective, n_trials=n_trials, show_progress_bar=False)
+    study.trials_dataframe().to_csv(OUT / "optuna2_trials.csv", index=False)
+    best = study.best_trial.user_attrs["spec"]
+    best["name"] = "optuna2_best"
+    (OUT / "optuna2_best.json").write_text(json.dumps(best, ensure_ascii=False, indent=2))
+    print(f"\nЛучшее во втором круге: val (среднее 2 seed) {study.best_value:.5f}\n{json.dumps(best, ensure_ascii=False, indent=2)}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--group", choices=["ensemble", "reg", "ple", "optuna", "final"])
+    ap.add_argument("--group", choices=["ensemble", "reg", "ple", "optuna", "optuna2", "final"])
     ap.add_argument("--trials", type=int, default=40, help="число вариантов для Optuna")
     ap.add_argument("--final-spec", default=None, help="json-файл конфигурации для final (по умолчанию optuna_best.json)")
     ap.add_argument("--seeds", type=int, default=10, help="число seed для final")
@@ -335,12 +375,14 @@ def main() -> None:
         run(specs, seeds, data, device)
     elif a.group == "optuna":
         run_optuna(data, device, a.trials)
+    elif a.group == "optuna2":
+        run_optuna2(data, device, a.trials)
     elif a.group == "final":
         path = Path(a.final_spec) if a.final_spec else OUT / "optuna_best.json"
         spec = Spec(**json.loads(path.read_text(encoding="utf-8")))
         spec = replace(spec, name="final_" + spec.name)
         run([spec], list(range(42, 42 + a.seeds)), data, device)
-    if a.group != "optuna":
+    if a.group not in ("optuna", "optuna2"):
         report(data)
 
 
