@@ -7,6 +7,7 @@
     python -m research.e5.e5 --group ensemble   # итоговая CANN × 20 seed: как растёт качество с размером ансамбля
     python -m research.e5.e5 --group reg        # регуляризация и долгое обучение (dropout, weight decay, cosine)
     python -m research.e5.e5 --group ple        # эмбеддинги числовых признаков (piecewise-linear encoding)
+    python -m research.e5.e5 --group extra      # вокруг победителя: границы интервалов по дереву, без формулы, формула заморожена
     python -m research.e5.e5 --group optuna     # автоматический подбор (нужен pip install optuna)
     python -m research.e5.e5 --group optuna2 --trials 30   # второй круг вокруг победителя, 2 seed на вариант
     python -m research.e5.e5 --group final      # лучшая найденная конфигурация × 10 seed, ансамбль
@@ -50,6 +51,8 @@ class Spec:
     num_enc: str = "std"          # std — как сейчас; ple — интервальные эмбеддинги; both — оба
     ple_bins: int = 16
     ple_dim: int = 8
+    ple_mode: str = "quantile"    # quantile — интервалы поровну полисов; tree — границы ставит дерево там, где меняется риск
+    cann: bool = True             # False — обычная MLP с PLE, без формулы
     glm_trainable: bool = True
     lr: float = 0.002
     weight_decay: float = 1e-5
@@ -83,6 +86,16 @@ GROUPS: dict[str, tuple[list[Spec], list[int]]] = {
     ], [42, 43, 44]),
 }
 
+# победитель первого круга Optuna и проверки вокруг него
+WIN = replace(BASE, name="win", hidden=[64], dropout=0.29, num_enc="ple", ple_bins=32, lr=1.05e-3,
+              weight_decay=4e-5, max_epochs=60, patience=8)
+GROUPS["extra"] = ([
+    replace(WIN, name="win_tree32", ple_mode="tree"),            # границы интервалов по риску, а не поровну
+    replace(WIN, name="win_tree64", ple_mode="tree", ple_bins=64),
+    replace(WIN, name="win_mlp", cann=False),                    # нужна ли формула, если есть PLE
+    replace(WIN, name="win_glm_frozen", glm_trainable=False),    # формула заморожена
+], [42, 43, 44])
+
 
 # --------------------------------------------------------------------------- модель
 
@@ -103,7 +116,8 @@ class PLE(nn.Module):
 class E5Net(nn.Module):
     """CANN: η = формула GLM + MLP-поправка (выход поправки обнулён — старт ровно с формулы)."""
 
-    def __init__(self, spec: Spec, cards: list[int], glm_params: torch.Tensor, num_edges: list[np.ndarray]):
+    def __init__(self, spec: Spec, cards: list[int], glm_params: torch.Tensor, num_edges: list[np.ndarray],
+                 init_log_freq: float = 0.0):
         super().__init__()
         self.spec = spec
         self.embeddings = nn.ModuleList()
@@ -123,23 +137,38 @@ class E5Net(nn.Module):
             width = h
         self.body = nn.Sequential(*layers)
         self.head = nn.Linear(width, 1)
-        nn.init.zeros_(self.head.weight)
-        nn.init.zeros_(self.head.bias)
-        self.glm = nn.Linear(len(glm_params), 1, bias=False)
-        self.glm.weight.data.copy_(glm_params.view(1, -1))
-        self.glm.weight.requires_grad_(spec.glm_trainable)
+        if spec.cann:
+            nn.init.zeros_(self.head.weight)
+            nn.init.zeros_(self.head.bias)
+            self.glm = nn.Linear(len(glm_params), 1, bias=False)
+            self.glm.weight.data.copy_(glm_params.view(1, -1))
+            self.glm.weight.requires_grad_(spec.glm_trainable)
+        else:
+            self.glm = None
+            nn.init.constant_(self.head.bias, init_log_freq)
 
     def forward(self, x_num, x_cat, x_glm):
         parts = [x_num] if self.spec.num_enc in ("std", "both") else []
         parts += [emb(x_cat[:, i]) for i, emb in enumerate(self.embeddings)]
         if self.ple is not None:
             parts += [m(x_num[:, j]) for j, m in enumerate(self.ple)]
-        return self.head(self.body(torch.cat(parts, dim=1))).squeeze(-1) + self.glm(x_glm).squeeze(-1)
+        eta = self.head(self.body(torch.cat(parts, dim=1))).squeeze(-1)
+        return eta + self.glm(x_glm).squeeze(-1) if self.glm is not None else eta
 
 
-def ple_edges(train: Split, bins: int) -> list[np.ndarray]:
+def ple_edges(train: Split, bins: int, mode: str = "quantile") -> list[np.ndarray]:
     x = train.x_num.cpu().numpy()
-    return [np.unique(np.quantile(x[:, j], np.linspace(0, 1, bins + 1))) for j in range(x.shape[1])]
+    if mode == "quantile":
+        return [np.unique(np.quantile(x[:, j], np.linspace(0, 1, bins + 1))) for j in range(x.shape[1])]
+    from sklearn.tree import DecisionTreeRegressor
+    freq, w = train.y_np / train.exposure, train.exposure
+    edges = []
+    for j in range(x.shape[1]):
+        tree = DecisionTreeRegressor(criterion="poisson", max_leaf_nodes=bins, min_samples_leaf=2000, random_state=0)
+        tree.fit(x[:, j:j + 1], freq, sample_weight=w)
+        cuts = tree.tree_.threshold[tree.tree_.feature >= 0]
+        edges.append(np.unique(np.concatenate([[x[:, j].min()], cuts, [x[:, j].max()]])))
+    return edges
 
 
 # --------------------------------------------------------------------------- обучение
@@ -155,7 +184,8 @@ def predict(model: nn.Module, s: Split, batch: int = 65536) -> np.ndarray:
 def fit(spec: Spec, seed: int, data: dict, device: torch.device):
     set_seed(seed)
     train, val = data["train"], data["val"]
-    model = E5Net(spec, data["prep"].cat_cardinalities(), data["glm_params"], ple_edges(train, spec.ple_bins)).to(device)
+    model = E5Net(spec, data["prep"].cat_cardinalities(), data["glm_params"],
+                  ple_edges(train, spec.ple_bins, spec.ple_mode), float(np.log(data["freq_const"]))).to(device)
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=spec.lr, weight_decay=spec.weight_decay)
     sched = (torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=spec.max_epochs) if spec.sched == "cosine"
@@ -360,7 +390,7 @@ def run_optuna2(data: dict, device: torch.device, n_trials: int) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--group", choices=["ensemble", "reg", "ple", "optuna", "optuna2", "final"])
+    ap.add_argument("--group", choices=["ensemble", "reg", "ple", "extra", "optuna", "optuna2", "final"])
     ap.add_argument("--trials", type=int, default=40, help="число вариантов для Optuna")
     ap.add_argument("--final-spec", default=None, help="json-файл конфигурации для final (по умолчанию optuna_best.json)")
     ap.add_argument("--seeds", type=int, default=10, help="число seed для final")
