@@ -58,6 +58,18 @@ class ExportWrapper(nn.Module):
         return log_freq, torch.exp(log_freq), torch.exp(etas)
 
 
+def describe_net(net: nn.Module) -> str:
+    """Короткое описание сети для model card: кодирование чисел и слои."""
+    c = net.cfg
+    enc = {"std": "числа как есть", "ple": "числа через PLE", "both": "числа как есть + PLE"}[c.num_enc]
+    if c.num_enc != "std":
+        enc += f" ({max(len(e) - 1 for e in c.ple_edges)} интервалов → {c.ple_dim})"
+    width = net.body[0].in_features if len(net.body) else net.head.in_features
+    layers = "→".join([str(width)] + [str(h) for h in c.hidden] + ["1"])
+    drop = f", dropout {c.dropout:.2f}" if c.dropout else ""
+    return f"MLP {layers} (ReLU{drop}; {enc})"
+
+
 def export(wrapper: nn.Module, n_num: int, n_cat: int, n_glm: int, path: Path, opset: int = 17) -> str:
     """Экспорт в ONNX с динамической осью batch. Возвращает использованный экспортёр."""
     wrapper.eval()
@@ -274,8 +286,8 @@ def run_export(cfg: dict[str, Any]) -> dict[str, Any]:
         "version": __version__, "created": date.today().isoformat(),
         "task": "регрессия ожидаемого числа убытков в год (пуассоновская), скоринг риска полиса",
         "data": "freMTPL2 (OpenML 41214/41215, CASdatasets), французский портфель ОСАГО, 678 013 полисов",
-        "architecture": selection["experiment"] + f": тарифная формула GLM ({n_glm} коэффициентов) + MLP 19→64→32→1 "
-                        f"(ReLU), ансамбль {len(wrapper.members)} сетей (seed {', '.join(map(str, selection['seeds']))})",
+        "architecture": selection["experiment"] + f": тарифная формула GLM ({n_glm} коэффициентов) + {describe_net(wrapper.members[0])}, "
+                        f"ансамбль {len(wrapper.members)} сетей (seed {', '.join(map(str, selection['seeds']))})",
         "n_parameters": count_parameters(model),
         "onnx": {"file": "models/model.onnx", "opset": cfg["opset"], "exporter": exporter, "dynamic_batch": True,
                  "inputs": inputs_meta, "outputs": outputs_meta},

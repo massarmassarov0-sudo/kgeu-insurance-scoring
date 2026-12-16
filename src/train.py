@@ -31,7 +31,7 @@ from src.config import env_info, load_config, resolve, set_seed
 from src.data import load_processed
 from src.features import GLM_FREQ_CATS, NN_NUM, Preprocessor
 from src.metrics import frequency_report, poisson_deviance
-from src.model import EnsembleNet, FrequencyNet, NetConfig, count_parameters
+from src.model import EnsembleNet, FrequencyNet, NetConfig, count_parameters, ple_edges
 
 
 # --------------------------------------------------------------------------- данные
@@ -63,7 +63,14 @@ def predict_freq(model: nn.Module, s: Split, batch: int = 65536) -> np.ndarray:
 
 
 # --------------------------------------------------------------------------- обучение
-def build_model(exp: dict[str, Any], prep: Preprocessor, glm_params: torch.Tensor, init_log_freq: float) -> FrequencyNet:
+def build_model(exp: dict[str, Any], prep: Preprocessor, glm_params: torch.Tensor, init_log_freq: float,
+                x_num_train: np.ndarray | None = None) -> FrequencyNet:
+    num_enc = exp.get("num_enc", "std")
+    edges = []
+    if num_enc != "std":
+        if x_num_train is None:
+            raise ValueError("Для PLE нужны числовые признаки train (границы интервалов)")
+        edges = ple_edges(x_num_train, exp["ple_bins"])
     cfg = NetConfig(
         n_num=len(NN_NUM),
         cat_cardinalities=prep.cat_cardinalities(),
@@ -73,6 +80,9 @@ def build_model(exp: dict[str, Any], prep: Preprocessor, glm_params: torch.Tenso
         cann=exp["cann"],
         n_glm=len(glm_params) if exp["cann"] else 0,
         glm_trainable=exp["glm_trainable"],
+        num_enc=num_enc,
+        ple_dim=exp.get("ple_dim", 8),
+        ple_edges=edges,
     )
     return FrequencyNet(cfg, init_log_freq=init_log_freq, glm_params=glm_params if exp["cann"] else None)
 
@@ -80,7 +90,7 @@ def build_model(exp: dict[str, Any], prep: Preprocessor, glm_params: torch.Tenso
 def train_one(exp: dict[str, Any], seed: int, train: Split, val: Split, prep: Preprocessor,
               glm_params: torch.Tensor, freq_const: float, device: torch.device) -> tuple[FrequencyNet, pd.DataFrame, dict]:
     set_seed(seed)
-    model = build_model(exp, prep, glm_params, float(np.log(freq_const))).to(device)
+    model = build_model(exp, prep, glm_params, float(np.log(freq_const)), train.x_num.cpu().numpy()).to(device)
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=exp["lr"], weight_decay=exp["weight_decay"])
     sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=exp["lr_factor"], patience=exp["lr_patience"])
@@ -198,7 +208,7 @@ def run_experiments(cfg: dict[str, Any], only: list[str] | None = None, seeds: l
     summary.to_csv(reports_dir / "experiments_summary.csv", index=False)
     ensembles = ensemble_metrics(runs, pred_dir, val, mu_null)
     ensembles.to_csv(reports_dir / "experiments_ensembles.csv", index=False)
-    best = select_best(runs, ensembles, ckpt_dir, models_dir)
+    best = select_best(runs, ensembles, ckpt_dir, models_dir, cfg.get("final_experiment"))
 
     with open(reports_dir / "train_run.json", "w", encoding="utf-8") as f:
         json.dump({"config": cfg, "device": str(device), "env": env_info(), "best": best}, f,
@@ -234,13 +244,27 @@ def ensemble_metrics(runs: pd.DataFrame, pred_dir: Path, val: Split, mu_null: np
     return pd.DataFrame(rows).sort_values("poisson_deviance").reset_index(drop=True) if rows else pd.DataFrame()
 
 
-def select_best(runs: pd.DataFrame, ensembles: pd.DataFrame, ckpt_dir: Path, models_dir: Path) -> dict[str, Any]:
+def select_best(runs: pd.DataFrame, ensembles: pd.DataFrame, ckpt_dir: Path, models_dir: Path,
+                final: str | None = None) -> dict[str, Any]:
     """Выбор итоговой модели по девиации на validation.
 
     Кандидаты: лучший одиночный запуск лучшей (по среднему) конфигурации и
     ансамбль seed этой же конфигурации. Итог сохраняется в models/model.pt.
+    final — конфигурация, выбранная заранее (ключ final_experiment в конфиге): тогда берётся её ансамбль.
     """
     metric_keys = ("poisson_deviance", "d2", "gini", "ae_ratio")
+    if final and final in set(ensembles.get("experiment", [])):
+        ens = ensembles.set_index("experiment").loc[final]
+        seeds = sorted(int(x) for x in runs.loc[runs["experiment"] == final, "seed"])
+        best = {"type": "ensemble", "experiment": final, "seeds": seeds, "preselected": True,
+                "val_metrics": {k: float(ens[k]) for k in metric_keys}}
+        best["run_ids"] = [f"{final}_seed{sd}" for sd in seeds]
+        best["run_id"] = f"{final}_ensemble"
+        members = [torch.load(ckpt_dir / f"{r}.pt", map_location="cpu", weights_only=False) for r in best["run_ids"]]
+        torch.save({"type": "ensemble", "members": members}, models_dir / "model.pt")
+        with open(models_dir / "model_selection.json", "w", encoding="utf-8") as f:
+            json.dump(best, f, ensure_ascii=False, indent=2)
+        return best
     best_exp = runs.groupby("experiment")["poisson_deviance"].mean().idxmin()
     part = runs[runs["experiment"] == best_exp].sort_values("poisson_deviance")
     single = part.iloc[0]

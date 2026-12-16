@@ -17,17 +17,25 @@ from src.config import load_config, resolve
 EMB_DIMS = {"Area": 6, "VehBrand": 11, "VehGas": 2, "Region": 22}  # число значений категорий в train
 
 
+def _numbers(exp: dict) -> str:
+    enc = exp.get("num_enc", "std")
+    if enc == "std":
+        return "как есть"
+    ple = f"PLE {exp['ple_bins']}×{exp.get('ple_dim', 8)}"
+    return ple if enc == "ple" else "как есть + " + ple
+
+
 def _arch(exp: dict) -> dict[str, str]:
     kind = "CANN" if exp["cann"] else "MLP"
     glm = ("дообучается" if exp["glm_trainable"] else "заморожена") if exp["cann"] else "—"
     emb = "one-hot" if exp["emb_dim"] == 0 else f"эмбеддинги {exp['emb_dim']}"
-    return {"model": kind, "hidden": " → ".join(str(h) for h in exp["hidden"]), "categories": emb,
+    return {"model": kind, "hidden": " → ".join(str(h) for h in exp["hidden"]), "numbers": _numbers(exp), "categories": emb,
             "dropout": exp["dropout"], "glm_part": glm, "lr": exp["lr"], "batch_size": exp["batch_size"],
             "weight_decay": exp["weight_decay"]}
 
 
 def _num(x: float) -> str:
-    return f"{x:g}".replace(".", ",")
+    return f"{x:.2g}".replace(".", ",")
 
 
 def experiment_description(exp: dict, defaults: dict) -> str:
@@ -37,6 +45,8 @@ def experiment_description(exp: dict, defaults: dict) -> str:
         parts.append("CANN, формула " + ("дообучается" if exp["glm_trainable"] else "заморожена"))
     else:
         parts.append("обычная сеть")
+    if exp.get("num_enc", "std") != "std":
+        parts.append(("числа + " if exp["num_enc"] == "both" else "числа через ") + f"PLE {exp['ple_bins']}")
     if exp["hidden"] != defaults["hidden"]:
         parts.append("слои " + "→".join(str(h) for h in exp["hidden"]))
     if exp["dropout"] != defaults["dropout"]:
@@ -50,7 +60,7 @@ def experiment_description(exp: dict, defaults: dict) -> str:
     if exp["batch_size"] != defaults["batch_size"]:
         parts.append(f"batch {exp['batch_size']}")
     if exp["weight_decay"] != defaults["weight_decay"]:
-        parts.append(f"штраф весов ×{exp['weight_decay'] / defaults['weight_decay']:g}")
+        parts.append(f"штраф весов ×{_num(exp['weight_decay'] / defaults['weight_decay'])}")
     if len(parts) == 1 and not exp["cann"]:
         parts.append("всё по умолчанию")
     return ", ".join(parts)
@@ -103,7 +113,20 @@ def final_architecture(train_cfg: dict, models_dir, reports_dir) -> pd.DataFrame
     with open(models_dir / "glm_freq.json", encoding="utf-8") as f:
         n_glm = len(json.load(f)["params"])
     emb_desc = ", ".join(f"{k} {v}→{max(1, min(exp['emb_dim'], v))}" for k, v in EMB_DIMS.items())
-    n_inputs = 5 + sum(max(1, min(exp["emb_dim"], v)) for v in EMB_DIMS.values())
+    enc = exp.get("num_enc", "std")
+    n_emb = sum(max(1, min(exp["emb_dim"], v)) for v in EMB_DIMS.values())
+    n_inputs = (5 if enc in ("std", "both") else 0) + n_emb + (5 * exp.get("ple_dim", 8) if enc != "std" else 0)
+    ple_row = "—"
+    if enc != "std":
+        import torch
+
+        ckpt = torch.load(models_dir / "experiments" / f"{sel['run_ids'][0]}.pt", map_location="cpu", weights_only=False)
+        bins = [len(e) - 1 for e in ckpt["net_config"]["ple_edges"]]
+        names = ["VehPower", "VehAge", "DrivAge", "log BM", "log Density"]
+        ple_row = (f"каждое из 5 чисел раскладывается по интервалам (квантили train, до {exp['ple_bins']}; фактически "
+                   + ", ".join(f"{n} {b}" for n, b in zip(names, bins))
+                   + f"), затем Linear + ReLU → {exp.get('ple_dim', 8)} чисел; "
+                   + ("исходные числа тоже подаются" if enc == "both" else "исходные числа не подаются"))
     hidden = " → ".join(f"{h} (ReLU)" for h in exp["hidden"])
     m = sel["val_metrics"]
     rows = [
@@ -111,6 +134,7 @@ def final_architecture(train_cfg: dict, models_dir, reports_dir) -> pd.DataFrame
                        f"{'ансамбль из ' + str(len(sel['seeds'])) + ' сетей (seed ' + ', '.join(map(str, sel['seeds'])) + ')' if sel['type'] == 'ensemble' else 'одна сеть'}"),
         ("Выход", "η = log(ожидаемой частоты убытков в год); μ = exp(η) · экспозиция"),
         ("Числовые входы", "5: VehPower, VehAge, DrivAge, log(BonusMalus), log(Density) — стандартизация по train"),
+        ("Кодирование чисел (PLE)", ple_row),
         ("Категориальные входы", f"4 эмбеддинга (значений → размерность): {emb_desc}; +1 индекс «неизвестно»"),
         ("Размер входа MLP", str(n_inputs)),
         ("Скрытые слои", hidden),

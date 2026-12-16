@@ -60,20 +60,24 @@ def test_validate_policy_reports_errors():
     assert validate_policy({**good, "Area": "Z"}, vocab)
 
 
-def test_onnx_export_matches_pytorch(tmp_path):
+@pytest.mark.parametrize("num_enc", ["std", "both"])
+def test_onnx_export_matches_pytorch(tmp_path, num_enc):
     pytest.importorskip("onnx")
     ort = pytest.importorskip("onnxruntime")
     from src.export_onnx import ExportWrapper, export
+    from src.model import ple_edges
 
     torch.manual_seed(0)
+    edges = ple_edges(np.random.default_rng(0).normal(size=(2000, 5)), 8) if num_enc != "std" else []
     nets = []
     for _ in range(3):
-        cfg = NetConfig(n_num=5, cat_cardinalities=[7, 12, 3, 23], hidden=[16, 8], cann=True, n_glm=6, glm_trainable=True)
+        cfg = NetConfig(n_num=5, cat_cardinalities=[7, 12, 3, 23], hidden=[16, 8], cann=True, n_glm=6, glm_trainable=True,
+                        num_enc=num_enc, ple_dim=4, ple_edges=edges)
         net = FrequencyNet(cfg, glm_params=torch.randn(6) * 0.1)
         torch.nn.init.normal_(net.head.weight, std=0.1)
         nets.append(net.eval())
     model = EnsembleNet(nets).eval()
-    path = tmp_path / "m.onnx"
+    path = tmp_path / f"m_{num_enc}.onnx"
     export(ExportWrapper(model), 5, 4, 6, path)
     sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
     for n in (1, 5, 300):                     # динамическая ось batch

@@ -8,12 +8,19 @@ FrequencyNet в двух режимах:
     CANN (E3): η = η_GLM + MLP(...) — сеть учит поправку к тарифной формуле.
                Выходной слой поправки инициализирован нулями, поэтому
                до обучения CANN в точности совпадает с GLM.
+
+Числовые признаки подаются одним из способов (num_enc):
+    std  — одно стандартизованное число на признак (как в E2–E4);
+    ple  — piecewise-linear encoding: число раскладывается по интервалам
+           (границы — квантили train), затем Linear + ReLU даёт «эмбеддинг числа»;
+    both — оба способа сразу (E5).
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -28,9 +35,37 @@ class NetConfig:
     cann: bool = False
     n_glm: int = 0                  # число столбцов матрицы GLM (для CANN)
     glm_trainable: bool = False     # дообучать ли коэффициенты GLM внутри CANN
+    num_enc: str = "std"            # std | ple | both — как подаются числовые признаки
+    ple_dim: int = 8                # размерность «эмбеддинга числа» для PLE
+    ple_edges: list[list[float]] = field(default_factory=list)  # границы интервалов по каждому числовому признаку
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def ple_edges(x_num: np.ndarray, bins: int) -> list[list[float]]:
+    """Границы интервалов PLE: квантили train (в каждом интервале примерно поровну полисов).
+    У дискретных признаков совпадающие квантили схлопываются, поэтому интервалов может быть меньше."""
+    return [np.unique(np.quantile(x_num[:, j], np.linspace(0, 1, bins + 1))).tolist() for j in range(x_num.shape[1])]
+
+
+class PLE(nn.Module):
+    """Piecewise-linear encoding одного числового признака.
+
+    Значение x → вектор долей заполнения интервалов: интервалы левее x = 1, интервал с x — доля (0…1),
+    правее — 0. Затем Linear + ReLU сжимает его до ple_dim чисел — обучаемое представление числа,
+    с которым сети легче строить ступеньки и изломы (например, резкий рост риска после BM 100).
+    """
+
+    def __init__(self, edges: list[float], out_dim: int):
+        super().__init__()
+        e = torch.tensor(edges, dtype=torch.float32)
+        self.register_buffer("lo", e[:-1])
+        self.register_buffer("width", (e[1:] - e[:-1]).clamp_min(1e-6))
+        self.proj = nn.Sequential(nn.Linear(len(edges) - 1, out_dim), nn.ReLU())
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.proj(((x.unsqueeze(1) - self.lo) / self.width).clamp(0.0, 1.0))
 
 
 class FrequencyNet(nn.Module):
@@ -52,8 +87,16 @@ class FrequencyNet(nn.Module):
                 emb_total += dim
             self.embeddings.append(emb)
 
+        self.use_raw = cfg.num_enc in ("std", "both")
+        self.ple = None
+        width = (cfg.n_num if self.use_raw else 0) + emb_total
+        if cfg.num_enc in ("ple", "both"):
+            if len(cfg.ple_edges) != cfg.n_num:
+                raise ValueError("Для PLE нужны границы интервалов по каждому числовому признаку")
+            self.ple = nn.ModuleList([PLE(e, cfg.ple_dim) for e in cfg.ple_edges])
+            width += cfg.n_num * cfg.ple_dim
+
         layers: list[nn.Module] = []
-        width = cfg.n_num + emb_total
         for h in cfg.hidden:
             layers += [nn.Linear(width, h), nn.ReLU()]
             if cfg.dropout > 0:
@@ -75,7 +118,10 @@ class FrequencyNet(nn.Module):
             nn.init.constant_(self.head.bias, init_log_freq)  # старт: средняя частота портфеля
 
     def forward(self, x_num: torch.Tensor, x_cat: torch.Tensor, x_glm: torch.Tensor) -> torch.Tensor:
-        parts = [x_num] + [emb(x_cat[:, i]) for i, emb in enumerate(self.embeddings)]
+        parts = [x_num] if self.use_raw else []
+        parts += [emb(x_cat[:, i]) for i, emb in enumerate(self.embeddings)]
+        if self.ple is not None:
+            parts += [m(x_num[:, j]) for j, m in enumerate(self.ple)]
         eta = self.head(self.body(torch.cat(parts, dim=1))).squeeze(-1)
         if self.glm is not None:
             eta = eta + self.glm(x_glm).squeeze(-1)

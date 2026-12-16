@@ -11,7 +11,7 @@
 подробно в [data/README.md](data/README.md).
 
 **Модели.** Лестница сложности: константная частота → тарифная формула (GLM Пуассона) →
-MLP с эмбеддингами → CANN (GLM + нейросетевая поправка); CatBoost — для сравнения.
+MLP с эмбеддингами → CANN (GLM + нейросетевая поправка) → CANN с PLE-кодированием чисел (итог); CatBoost — для сравнения.
 Итоговая модель экспортируется в ONNX и обслуживается web-приложением на FastAPI + ONNX Runtime.
 
 - Автор: Массаров Айнур, группа ПМ-2-23
@@ -24,7 +24,7 @@ MLP с эмбеддингами → CANN (GLM + нейросетевая поп�
 |---|---|
 | 1. Данные, очистка, разбиение, EDA | готово |
 | 2. Baseline: константа, GLM Пуассона, CatBoost, GLM тяжести | готово |
-| 3. Нейросети: MLP, CANN, эксперименты, ансамбль | готово |
+| 3. Нейросети: MLP, CANN, эксперименты, ансамбль; E5 — PLE, уровень CatBoost | готово |
 | 4. Оценка на тесте, анализ ошибок, SHAP, fairness | готово |
 | 5. Экспорт в ONNX, эквивалентность, latency | готово |
 | 6. Web-приложение, Docker, тесты | каркас |
@@ -46,7 +46,8 @@ pip install -r requirements.txt
 python -m src.data --config configs/data.yaml   # загрузка, очистка, разбиение
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb   # EDA
 python -m src.baseline --config configs/baseline.yaml   # baseline-модели (или notebooks/02_baseline.ipynb)
-python -m src.train --config configs/train.yaml         # нейросети, 13 конфигураций × 3 seed (или notebooks/03_experiments.ipynb)
+python -m src.train --config configs/train.yaml         # нейросети, 18 конфигураций × 3 seed (или notebooks/03_experiments.ipynb)
+python -m src.train --only E5_cann_dropout02 E5_cann_ple16 E5_cann_ple32_optuna1 E5_mlp_ple E5_cann_ple   # только E5
 python -m src.evaluate --config configs/evaluate.yaml   # итоговая оценка на test (или notebooks/04_evaluation.ipynb)
 python -m src.export_onnx --config configs/export.yaml  # экспорт в ONNX, эквивалентность, latency (или notebooks/05_onnx.ipynb)
 python -m src.app                                     # демонстрация в терминале: полисы test → прогноз → факт, сравнение по группам

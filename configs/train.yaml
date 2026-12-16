@@ -9,6 +9,9 @@ models_dir: models
 reports_dir: reports
 device: auto            # auto | cpu | cuda
 seeds: [42, 43, 44]     # каждый эксперимент повторяется с тремя seed
+# Итоговая модель выбрана заранее (поиск E5 по validation, затем однократная проверка на test):
+# берётся ансамбль её трёх seed. Без этого ключа выбирается лучшая по средней девиации на validation.
+final_experiment: E5_cann_ple
 
 defaults:
   batch_size: 2048
@@ -23,6 +26,9 @@ defaults:
   dropout: 0.0
   cann: false
   glm_trainable: false
+  num_enc: std          # std — одно число на признак; ple — разложение по интервалам; both — оба
+  ple_bins: 0           # число интервалов PLE (по квантилям train)
+  ple_dim: 8            # размерность «эмбеддинга числа»
 
 experiments:
   - name: E2_mlp_onehot          # MLP, категории one-hot (без эмбеддингов)
@@ -74,3 +80,46 @@ experiments:
     glm_trainable: true
     lr: 0.001
     emb_dim: 8
+
+  # E5 (после КТ3): можно ли догнать CatBoost нейросетью. Поиск шёл по validation
+  # (большие ансамбли, регуляризация, PLE, два круга Optuna); здесь — ключевые ступени.
+  - name: E5_cann_dropout02      # только регуляризация, без PLE: почти не помогает
+    cann: true
+    glm_trainable: true
+    dropout: 0.2
+    weight_decay: 1.0e-4
+  - name: E5_cann_ple16          # та же сеть, но числа через PLE (16 интервалов): главный скачок
+    cann: true
+    glm_trainable: true
+    num_enc: ple
+    ple_bins: 16
+  - name: E5_cann_ple32_optuna1  # лучшая в первом круге Optuna (40 вариантов)
+    cann: true
+    glm_trainable: true
+    num_enc: ple
+    ple_bins: 32
+    hidden: [64]
+    dropout: 0.28914553853727526
+    lr: 0.0010461007746403234
+    weight_decay: 4.1342013809561694e-05
+    max_epochs: 40
+  - name: E5_mlp_ple             # итоговая конфигурация без формулы GLM (ablation)
+    num_enc: both
+    ple_bins: 96
+    ple_dim: 16
+    hidden: [64]
+    dropout: 0.4419137274213098
+    lr: 0.0019892825566444235
+    weight_decay: 0.0005013420191604178
+    patience: 8
+  - name: E5_cann_ple            # ИТОГ: лучшая во втором круге Optuna (значения как нашёл Optuna)
+    cann: true
+    glm_trainable: true
+    num_enc: both
+    ple_bins: 96
+    ple_dim: 16
+    hidden: [64]
+    dropout: 0.4419137274213098
+    lr: 0.0019892825566444235
+    weight_decay: 0.0005013420191604178
+    patience: 8
