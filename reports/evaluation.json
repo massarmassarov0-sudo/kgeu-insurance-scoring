@@ -4,6 +4,7 @@
     "models_dir": "models",
     "reports_dir": "reports",
     "seed": 42,
+    "severity_model": "credibility",
     "bootstrap": {
       "n": 1000
     },
@@ -44,17 +45,17 @@
   "freq_const_train": 0.07393189994738456,
   "final_model": {
     "type": "ensemble",
-    "experiment": "E3_cann_glm_trainable",
+    "experiment": "E5_cann_ple",
     "seeds": [
       42,
       43,
       44
     ],
     "val_metrics": {
-      "poisson_deviance": 0.23873074576547304,
-      "d2": 0.052458418085103764,
-      "gini": 0.3068867267775225,
-      "ae_ratio": 1.0064447194417827
+      "poisson_deviance": 0.2363792007067373,
+      "d2": 0.06179189005895491,
+      "gini": 0.32199805219010935,
+      "ae_ratio": 1.0002950201884775
     }
   },
   "e2_experiment": "E2_mlp_onehot",
@@ -62,7 +63,7 @@
     "E0_constant",
     "E1_glm_poisson",
     "E2_mlp_ensemble",
-    "E3_cann_final",
+    "CANN_final",
     "CB_catboost"
   ],
   "shap": {
@@ -72,12 +73,12 @@
     "max_evals": 200
   },
   "timings_sec": {
-    "predict_test": 1.8,
-    "bootstrap": 55.8,
-    "fairness": 32.6,
-    "pdp": 11.9,
-    "permutation": 27.3,
-    "shap": 510.3,
-    "total": 644.7
+    "predict_test": 2.1,
+    "bootstrap": 59.1,
+    "fairness": 33.4,
+    "pdp": 16.3,
+    "permutation": 35.0,
+    "shap": 595.2,
+    "total": 745.6
   }
 }
