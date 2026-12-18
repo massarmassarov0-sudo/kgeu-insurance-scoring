@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.evaluate import bootstrap_metrics, decode_raw, deviance_terms, encode_raw, poisson_ae_ci
+from src.evaluate import FINAL, bootstrap_metrics, decode_raw, deviance_terms, encode_raw, poisson_ae_ci
 from src.features import Preprocessor
 from src.metrics import gini, poisson_deviance
 
@@ -45,7 +45,7 @@ def test_poisson_ae_ci_covers_one_for_exact_prediction():
 def test_bootstrap_ci_contains_estimate():
     df = _policies(4000)
     y, e = df["ClaimNb"].to_numpy(float), df["Exposure"].to_numpy()
-    freqs = {"const": np.full(len(df), 0.07), "E3_cann_final": 0.07 * df["BonusMalus"].to_numpy() / 100}
+    freqs = {"const": np.full(len(df), 0.07), FINAL: 0.07 * df["BonusMalus"].to_numpy() / 100}
     groups = pd.Series(np.arange(len(df)) // 2)
     out = bootstrap_metrics(y, e, freqs, freqs["const"] * e, groups, 50, np.random.default_rng(0))
     dev = out[out["metric"] == "poisson_deviance"]

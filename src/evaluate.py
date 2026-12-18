@@ -39,12 +39,12 @@ from src.metrics import calibration_table, frequency_report, gini, poisson_devia
 from src.model import EnsembleNet, count_parameters
 from src.train import load_model
 
-FINAL = "E3_cann_final"
+FINAL = "CANN_final"
 LABELS = {
     "E0_constant": "E0 константа",
     "E1_glm_poisson": "E1 GLM Пуассона",
     "E2_mlp_ensemble": "E2 MLP (ансамбль 3 seed)",
-    FINAL: "E3 CANN — итоговая (ансамбль 3 seed)",
+    FINAL: "CANN с PLE — итоговая (ансамбль 3 seed)",
     "CB_catboost": "CatBoost",
 }
 KEY_MODELS = ["E1_glm_poisson", FINAL, "CB_catboost"]   # для интерпретации и fairness
@@ -129,7 +129,7 @@ def load_models(models_dir: Path, reports_dir: Path, prep: Preprocessor, train: 
     members = {}
     if isinstance(final, EnsembleNet):
         for seed, net in zip(selection["seeds"], final.members):
-            members[f"E3 seed {seed}"] = (lambda n: (lambda df: nn_freq(n, prep, df, cols)))(net)
+            members[f"сеть seed {seed}"] = (lambda n: (lambda df: nn_freq(n, prep, df, cols)))(net)
 
     info = {"freq_const": freq_const, "glm_params": glm_params, "glm_columns": cols, "n_params": n_params,
             "selection": selection, "e2_experiment": e2_name, "members": members}

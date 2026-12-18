@@ -33,6 +33,7 @@ from torch import nn
 from src import __version__
 from src.config import env_info, load_config, resolve, set_seed
 from src.data import FEATURES, load_processed
+from src.evaluate import FINAL
 from src.features import GLM_FREQ_CATS, Preprocessor
 from src.inference import FrequencyModel, PolicyEncoder
 from src.metrics import frequency_report
@@ -279,8 +280,8 @@ def run_export(cfg: dict[str, Any]) -> dict[str, Any]:
     tm_path = reports_dir / "test_metrics.csv"
     if tm_path.exists():
         tm = pd.read_csv(tm_path).set_index("model")
-        if "E3_cann_final" in tm.index:
-            test_metrics = tm.loc["E3_cann_final", ["poisson_deviance", "d2", "gini", "ae_ratio"]].astype(float).to_dict()
+        if FINAL in tm.index:
+            test_metrics = tm.loc[FINAL, ["poisson_deviance", "d2", "gini", "ae_ratio"]].astype(float).to_dict()
     card = {
         "name": "kgeu-insurance-scoring: частота убытков ОСАГО (CANN-ансамбль)",
         "version": __version__, "created": date.today().isoformat(),
