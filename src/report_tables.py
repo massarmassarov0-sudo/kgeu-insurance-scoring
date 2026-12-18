@@ -142,11 +142,11 @@ def final_architecture(train_cfg: dict, models_dir, reports_dir) -> pd.DataFrame
         ("GLM-часть", f"{n_glm} коэффициентов, {'дообучаются' if exp['glm_trainable'] else 'заморожены'}" if exp["cann"] else "—"),
         ("Обучаемых параметров (одна сеть)", f"{n_params:,}".replace(",", " ")),
         ("Функция потерь", "пуассоновская (PoissonNLLLoss, log-вход), offset = log(экспозиции)"),
-        ("Оптимизатор", f"AdamW, lr = {exp['lr']}, weight decay = {exp['weight_decay']}"),
+        ("Оптимизатор", f"AdamW, lr = {exp['lr']:.3g}, weight decay = {exp['weight_decay']:.2g}"),
         ("Batch", str(exp["batch_size"])),
         ("Scheduler", f"ReduceLROnPlateau: ×{exp['lr_factor']} после {exp['lr_patience']} эпох без улучшения"),
         ("Early stopping", f"{exp['patience']} эпох без улучшения девиации на validation, максимум {exp['max_epochs']}"),
-        ("Dropout", str(exp["dropout"])),
+        ("Dropout", f"{exp['dropout']:.2f}"),
         ("Девиация на validation", f"{m['poisson_deviance']:.5f}"),
         ("D² / Gini / A/E на validation", f"{m['d2']:.4f} / {m['gini']:.4f} / {m['ae_ratio']:.4f}"),
     ]
