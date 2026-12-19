@@ -9,7 +9,7 @@
 <body>
 <header>
   <div class="wrap head">
-    <h1>Скоринг риска полиса ОСАГО</h1>
+    <div class="brand"><span class="logo">R</span><div><h1>Скоринг риска полиса ОСАГО</h1><span class="tag">оценка полиса для сотрудника страховой</span></div></div>
     <nav class="tabs">
       <button class="tab active" data-mode="single" type="button">Оценка полиса</button>
       <button class="tab" data-mode="compare" type="button">Формула vs CANN</button>
@@ -40,24 +40,25 @@
 
   <!-- вкладка «Оценка полиса» -->
   <section id="single" class="card" hidden>
-    <div class="answer">
-      <div>
-        <div class="cap">Риск</div>
-        <div class="level" id="level"></div>
+    <div class="hero">
+      <div class="ring" id="ring"><div class="ring-in"><b id="score"></b><span>риск-скор</span></div></div>
+      <div class="hero-main">
+        <div class="cap">Уровень риска</div>
+        <div class="level-text" id="level"></div>
         <div class="line" id="freq"></div>
         <div class="line muted" id="rank"></div>
       </div>
       <div class="money">
         <div class="cap">Чистая премия</div>
         <div class="big" id="premium"></div>
-        <div class="line muted">в год</div>
+        <div class="muted">в год</div>
       </div>
     </div>
-    <div id="fact" class="note warn" hidden></div>
-    <h3>Почему</h3>
+    <div id="fact" class="note" hidden></div>
+    <h3>Почему такой риск</h3>
     <div id="reasons" class="reasons"></div>
-    <div id="chain" class="line muted" hidden></div>
-    <div id="warning" class="note warn" hidden></div>
+    <div id="chain" class="chain" hidden></div>
+    <div id="warning" class="note" hidden></div>
   </section>
 
   <!-- вкладка «Формула vs CANN» -->
@@ -67,14 +68,14 @@
       <div class="card side cann" id="side-cann"></div>
     </div>
     <div class="card">
-      <h3 id="why-head"></h3>
+      <div class="why-head" id="why-head"></div>
       <p id="why"></p>
       <div id="check"></div>
     </div>
     <div class="card">
       <h3>Кто точнее на тестовой выборке</h3>
       <table class="tbl" id="groups"></table>
-      <p class="line muted" id="overall"></p>
+      <div class="overall" id="overall"></div>
     </div>
   </section>
 </main>

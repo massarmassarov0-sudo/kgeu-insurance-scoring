@@ -27,7 +27,7 @@ async function init() {
     inp.min = r.min; inp.max = r.max; inp.placeholder = `${r.min}–${r.max}`;
   }
   $("#model").innerHTML = META.models.map(m =>
-    `<option value="${m.key}">${m.name}${m.test ? ` (точность D² ${fmt(m.test.d2 * 100, 1)} %)` : ""}</option>`).join("");
+    `<option value="${m.key}">${m.name}${m.test ? ` · D² ${fmt(m.test.d2 * 100, 1)} %` : ""}</option>`).join("");
   $("#model").value = "cann";
   $("#model").addEventListener("change", () => $("#form").requestSubmit());
   $("#example").addEventListener("change", () => {
@@ -110,11 +110,15 @@ $("#form").addEventListener("submit", async ev => {
 });
 
 // ---------------------------------------------------------------- вкладка «Оценка полиса»
-function level(el, lvl) { el.textContent = lvl; el.className = `level lvl-${lvl}`; }
+const cap1 = t => t.charAt(0).toUpperCase() + t.slice(1);
+const badge = lvl => `<span class="badge lvl-${lvl}">${cap1(lvl)} риск</span>`;
 
 function renderSingle(r, model) {
   $("#single").hidden = false;
-  level($("#level"), r.risk.level);
+  $("#single").className = `card lvl-${r.risk.level}`;
+  $("#level").textContent = cap1(r.risk.level);
+  $("#score").textContent = r.risk.score;
+  $("#ring").style.setProperty("--p", r.risk.score);
   const k = r.risk.vs_portfolio;
   $("#freq").textContent = `${fmt(r.frequency)} аварии в год — ` +
     (k >= 1.1 ? `в ${fmt(k, 1)} раза выше среднего` : k < 0.9 ? `в ${fmt(1 / k, 1)} раза ниже среднего` : "примерно как в среднем");
@@ -124,12 +128,14 @@ function renderSingle(r, model) {
   const top = r.factors.filter(f => f.ratio >= 1.1 || f.ratio <= 1 / 1.1).slice(0, 3);
   $("#reasons").innerHTML = top.map(f => {
     const up = f.ratio > 1;
-    return `<div class="r"><span>${f.name}: ${f.value}${f.note ? ` <small>— ${f.note}</small>` : ""}</span>
-      <b class="${up ? "up" : "down"}">${up ? "повышает" : "снижает"} ×${times(f.ratio)}</b></div>`;
-  }).join("") || `<div class="r"><span>Все признаки близки к обычному полису (45 лет, BM 50).</span></div>`;
+    const cls = up ? "up" : "down";
+    return `<div class="r"><span class="ico ${cls}">${up ? "↑" : "↓"}</span>
+      <div class="txt">${f.name}: ${f.value}<small>${f.note ? cap1(f.note) + " · " : ""}${up ? "повышает" : "снижает"} риск</small></div>
+      <span class="chip ${cls}">×${times(f.ratio)}</span></div>`;
+  }).join("") || `<div class="r"><span class="ico down">=</span><div class="txt">Все признаки как у обычного полиса<small>45 лет, BM 50</small></div><span></span></div>`;
 
   $("#chain").hidden = model !== "cann";
-  if (r.cann) $("#chain").textContent = `Как считала CANN: формула ${fmt(r.cann.formula)} × поправка сети ×${times(r.cann.correction)} = ${fmt(r.frequency)}`;
+  if (r.cann) $("#chain").innerHTML = `Как считала CANN: формула <b>${fmt(r.cann.formula)}</b> × поправка сети <b>×${times(r.cann.correction)}</b> = <b>${fmt(r.frequency)}</b> аварии в год`;
 
   const fact = EXAMPLE && EXAMPLE.fact;
   $("#fact").hidden = !fact;
@@ -145,11 +151,10 @@ function renderSingle(r, model) {
 }
 
 // ---------------------------------------------------------------- вкладка «Формула vs CANN»
-function side(r, name) {
-  return `<div class="name">${name}</div>
-    <div class="big">${fmt(r.frequency)}</div><div class="line muted">аварии в год</div>
-    <div class="level lvl-${r.risk.level}">${r.risk.level}</div>
-    <div class="line">премия <b>${money(r.premium.estimate)}</b> в год</div>`;
+function side(r, name, d2) {
+  return `<div class="name">${name}<small>точность D² ${fmt(d2 * 100, 1)} %</small></div>
+    <div class="big">${fmt(r.frequency)}</div><div class="muted">аварии в год</div>
+    <div class="row">${badge(r.risk.level)}<span>премия <b>${money(r.premium.estimate)}</b></span></div>`;
 }
 
 const bar = (cls, name, v, max) =>
@@ -157,8 +162,9 @@ const bar = (cls, name, v, max) =>
 
 function renderCompare(g, c) {
   $("#compare").hidden = false;
-  $("#side-glm").innerHTML = side(g, "Тарифная формула");
-  $("#side-cann").innerHTML = side(c, "CANN (наша модель)");
+  const t = META.evidence.test_metrics;
+  $("#side-glm").innerHTML = side(g, "Тарифная формула", t.glm.d2);
+  $("#side-cann").innerHTML = side(c, "CANN — наша модель", t.cann.d2);
   const k = c.frequency / g.frequency;
   $("#why-head").textContent = k >= 1.15 ? `CANN выше формулы в ${times(k)} раза`
     : k <= 0.87 ? `CANN ниже формулы в ${times(1 / k)} раза` : "Модели согласны";
@@ -167,9 +173,9 @@ function renderCompare(g, c) {
   const rel = c.reliability;
   if (rel && rel.expected_glm != null && rel.claims >= 5) {
     const max = Math.max(rel.claims, rel.expected_glm, rel.expected_cann);
-    $("#check").innerHTML = `<p class="line"><b>Проверка по факту:</b> у похожих водителей в тестовой выборке
+    $("#check").innerHTML = `<div class="checkbox"><p><b>Проверка по факту:</b> у похожих водителей в тестовой выборке
       (${rel.segment}) было ${rel.claims} ${plural(rel.claims, "авария", "аварии", "аварий")}. Сколько ждали модели:</p>`
-      + bar("fact", "факт", rel.claims, max) + bar("glm", "формула", rel.expected_glm, max) + bar("cann", "CANN", rel.expected_cann, max);
+      + bar("fact", "факт", rel.claims, max) + bar("glm", "формула", rel.expected_glm, max) + bar("cann", "CANN", rel.expected_cann, max) + "</div>";
   } else {
     $("#check").innerHTML = `<p class="line muted">Похожих полисов в тестовой выборке слишком мало — проверить по факту нельзя.</p>`;
   }
