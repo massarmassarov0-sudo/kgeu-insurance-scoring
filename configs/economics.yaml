@@ -1,0 +1,73 @@
+# Экономика внедрения скоринга (раздел 5 методички). Все цены — с НДС (22 %), если не указано иное.
+# Каждый параметр: value, unit, name, source, date. Расчёт: python -m src.economics
+# Результат: reports/economics.xlsx (формулы Excel), reports/economics_*.csv, reports/figures/economics_*.png
+
+# ---------------------------------------------------------------- профиль нагрузки
+Q_year: {value: 200000, unit: "расчётов/год", name: "Число расчётов (инференсов) в год",
+  source: "сценарий методички, п. 5.1: портфель ≈50 тыс. полисов × 4 расчёта (котировка, продление, изменения)", date: "—"}
+peak_rps: {value: 5, unit: "запросов/с", name: "Пиковая нагрузка", source: "сценарий методички, п. 5.1", date: "—"}
+latency_p95_ms: {value: 0.584, unit: "мс", name: "p95 времени расчёта (предобработка + модель, 1 поток CPU)",
+  source: "замер: notebooks/05_onnx.ipynb, reports/onnx_latency.csv", date: "18.12.2026"}
+hours_year: {value: 8760, unit: "ч/год", name: "Время работы сервиса", source: "круглосуточно, 24 × 365", date: "—"}
+storage_gb: {value: 2, unit: "ГБ", name: "Хранилище: данные (≈0,1 ГБ) + модели (2 МБ) + журналы + резервные копии",
+  source: "оценка по размеру файлов проекта; S = Sdata + Smodels + Slogs + 1,5·Sdata", date: "—"}
+
+# ---------------------------------------------------------------- вариант 1: свой сервер (мини-ПК)
+hw_price: {value: 80000, unit: "руб.", name: "Мини-ПК AMD Ryzen 7 7735HS, 32 ГБ RAM, SSD 1 ТБ",
+  source: "Ozon, карточка PELADN Ryzen 7 7735HS 32/1024 (ozon.ru/t/22YBP8p); аналог GEEKOM A8 Max — 72 660 руб. (regard.ru)", date: "19.12.2026"}
+hw_power_kw: {value: 0.035, unit: "кВт", name: "Средняя потребляемая мощность",
+  source: "AMD, спецификация Ryzen 7 7735HS: TDP 35 Вт (сервис загружен < 1 %, оценка сверху)", date: "19.12.2026"}
+el_tariff: {value: 10.93, unit: "руб./кВт·ч", name: "Тариф на электроэнергию (МСП, 0,4 кВ, до 670 кВт)",
+  source: "АО «Татэнергосбыт», форум «Энергопром-26»: 8,96 руб./кВт·ч без НДС × 1,22", date: "2026"}
+maint_share: {value: 0.10, unit: "доля CAPEX/год", name: "Обслуживание и ремонт", source: "методичка, п. 5.3: 5–15 % CAPEX", date: "—"}
+life_years: {value: 3, unit: "лет", name: "Срок службы оборудования", source: "методичка, п. 5.3", date: "—"}
+
+# ---------------------------------------------------------------- сопровождение (одинаково для всех вариантов)
+salary_ml: {value: 225000, unit: "руб./мес", name: "Зарплата ML-инженера (средняя по РФ)",
+  source: "checkroi.ru «Специалист по машинному обучению» (по данным Хабр Карьеры и hh.ru)", date: "19.12.2026"}
+fte: {value: 0.1, unit: "ставки", name: "Доля ставки на сопровождение",
+  source: "оценка: ≈2 дня в месяц — мониторинг дрейфа и калибровки, переобучение раз в квартал, обновления", date: "—"}
+k_soc: {value: 0.302, unit: "доля", name: "Страховые взносы", source: "методичка, п. 5.3", date: "—"}
+
+# ---------------------------------------------------------------- вариант 2: облачная ВМ Yandex Cloud
+vm_vcpu: {value: 2, unit: "шт.", name: "vCPU ВМ (Intel Ice Lake, 50 %)", source: "достаточно с запасом: 1 ядро ≈ 1700 расчётов/с", date: "—"}
+vm_vcpu_price: {value: 0.75, unit: "руб./ч", name: "Intel Ice Lake, 50 % vCPU", source: "Yandex Cloud, Compute Cloud, тарифы (docs.yandex.cloud/ru/ru/compute/pricing), цена с 01.05.2026", date: "19.12.2026"}
+vm_ram_gb: {value: 4, unit: "ГБ", name: "RAM ВМ", source: "образ Docker ≈ 0,3 ГБ в памяти, с запасом", date: "—"}
+vm_ram_price: {value: 0.33, unit: "руб./ГБ·ч", name: "Intel Ice Lake, RAM", source: "Yandex Cloud, Compute Cloud, тарифы, цена с 01.05.2026", date: "19.12.2026"}
+vm_disk_gb: {value: 20, unit: "ГБ", name: "Сетевой SSD-диск ВМ", source: "ОС + образ + журналы", date: "—"}
+vm_disk_price: {value: 0.0199, unit: "руб./ГБ·ч", name: "Быстрый диск (SSD)", source: "Yandex Cloud, Compute Cloud, тарифы, цена с 01.05.2026", date: "19.12.2026"}
+vm_ip_price: {value: 0.26352, unit: "руб./ч", name: "Публичный IP-адрес", source: "Yandex Cloud, VPC, тарифы (yandex.cloud/ru/docs/vpc/pricing), ред. 09.09.2026", date: "19.12.2026"}
+
+# ---------------------------------------------------------------- вариант 3: serverless (Yandex Cloud Functions)
+fn_gbh_price: {value: 6.48, unit: "руб./ГБ·ч", name: "Cloud Functions: время выполнения", source: "Yandex Cloud, Cloud Functions, тарифы (docs.yandex.cloud/ru/ru/functions/pricing), с 01.05.2026", date: "19.12.2026"}
+fn_call_price: {value: 18.97, unit: "руб./млн вызовов", name: "Cloud Functions: вызовы", source: "там же", date: "19.12.2026"}
+fn_free_gbh: {value: 10, unit: "ГБ·ч/мес", name: "Бесплатный объём выполнения", source: "там же: тарификация «от 10 единиц»", date: "19.12.2026"}
+fn_free_calls_m: {value: 1, unit: "млн/мес", name: "Бесплатные вызовы", source: "там же: тарификация «от 1 единицы»", date: "19.12.2026"}
+fn_mem_gb: {value: 0.5, unit: "ГБ", name: "Память функции", source: "onnxruntime + модель", date: "—"}
+fn_dur_s: {value: 0.05, unit: "с", name: "Длительность вызова (с накладными расходами)", source: "оценка: расчёт 3 мс + запуск обработчика", date: "—"}
+
+# ---------------------------------------------------------------- обучение
+train_gpu_hours: {value: 2, unit: "ГПУ·ч", name: "Переобучение с повторным поиском настроек (оценка сверху)",
+  source: "замер на GTX 1650: 18 конфигураций × 3 seed — 0,39 ч (reports/experiments_runs.csv), поиск E5 — 1,33 ч (reports/e5_search)", date: "18.12.2026"}
+gpu_hour_price: {value: 79.79, unit: "руб./ч", name: "ВМ с NVIDIA T4: 1 GPU + 4 vCPU + 16 ГБ RAM",
+  source: "Yandex Cloud: T4 70,27 + 4 × 1,15 + 16 × 0,3074 руб./ч, цены с 01.05.2026", date: "19.12.2026"}
+retrains_year: {value: 4, unit: "раз/год", name: "Переобучений в год", source: "регламент: раз в квартал на свежих данных", date: "—"}
+
+# ---------------------------------------------------------------- альтернатива: ручной расчёт андеррайтером
+salary_uw: {value: 163000, unit: "руб./мес", name: "Зарплата в финансовом секторе Казани (до НДФЛ)",
+  source: "РИА Рейтинг, I кв. 2026 (по travelto.ru «Средняя зарплата в Казани в 2026 году»)", date: "19.12.2026"}
+uw_minutes: {value: 5, unit: "мин", name: "Время ручного расчёта одного полиса", source: "оценка: проверка данных и расчёт по тарифному руководству", date: "—"}
+work_hours_month: {value: 164, unit: "ч/мес", name: "Рабочих часов в месяце", source: "производственный календарь, среднее", date: "—"}
+
+# ---------------------------------------------------------------- эффект: точность тарифа (test, reports/test_segments_age_bm.csv)
+mis_glm: {value: 710.0, unit: "убытков", name: "Ошибка распределения: Σ |факт − прогноз| по 42 клеткам возраст × BM, формула",
+  source: "test, 53 454 полисо-года, 3 901 убыток (src/evaluate.py)", date: "18.12.2026"}
+mis_cann: {value: 275.8, unit: "убытков", name: "То же для CANN с PLE (шумовой минимум ≈ 248)", source: "там же", date: "18.12.2026"}
+under_glm: {value: 331.6, unit: "убытков", name: "Недооценённые убытки (факт > прогноз), формула", source: "там же", date: "18.12.2026"}
+under_cann: {value: 129.8, unit: "убытков", name: "Недооценённые убытки, CANN с PLE", source: "там же", date: "18.12.2026"}
+test_exposure: {value: 53454, unit: "полисо-лет", name: "Экспозиция test", source: "там же", date: "18.12.2026"}
+mean_claim_eur: {value: 2418.5, unit: "€", name: "Средний убыток (с надбавкой за крупные убытки)", source: "models/severity.json", date: "18.12.2026"}
+eur_rub: {value: 89.3788, unit: "руб./€", name: "Курс евро", source: "ЦБ РФ (cbr-xml-daily.ru)", date: "19.12.2026"}
+portfolio_py: {value: 50000, unit: "полисо-лет/год", name: "Портфель страховщика", source: "сценарий (≈ размер test)", date: "—"}
+k_adverse: {value: 0.05, unit: "доля", name: "Доля ошибки распределения, переходящая в потери (антиотбор)",
+  source: "условное допущение: недооценённые клиенты остаются, переоценённые уходят к конкурентам; проверяется чувствительностью", date: "—"}
