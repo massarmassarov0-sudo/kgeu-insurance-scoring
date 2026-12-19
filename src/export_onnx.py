@@ -324,11 +324,61 @@ def run_export(cfg: dict[str, Any]) -> dict[str, Any]:
     return {"equivalence": equiv, "latency": lat, "run": run, "card": card}
 
 
+COMPARE_MLP = "E2_mlp_onehot"   # MLP без формулы — ступень E2 лестницы моделей (в web-приложении для сравнения)
+
+
+def export_compare_mlp(cfg: dict[str, Any], name: str = COMPARE_MLP) -> Path | None:
+    """Экспорт ансамбля MLP (E2, 3 seed) в models/mlp.onnx с теми же входами и выходами, что у итоговой модели.
+
+    В web-приложении сотрудник может сравнить три модели одного полиса: тарифную формулу, MLP и CANN.
+    Проверка: ONNX совпадает с PyTorch на случайных входах (допуск 1e-4 по log частоты)."""
+    models_dir = resolve(cfg["models_dir"])
+    paths = sorted((models_dir / "experiments").glob(f"{name}_seed*.pt"))
+    if not paths:
+        print(f"Нет чекпоинтов {name} — mlp.onnx не создан")
+        return None
+    nets = [load_model(p)[0] for p in paths]
+    wrapper = ExportWrapper(EnsembleNet(nets) if len(nets) > 1 else nets[0]).eval()
+    prep = Preprocessor.load(models_dir / "preprocessor.json")
+    cols = json.loads((models_dir / "glm_freq.json").read_text(encoding="utf-8"))["columns"]
+    n_num, n_cat, n_glm = len(prep.num_mean), len(prep.cat_vocab), len(cols)
+    path = models_dir / "mlp.onnx"
+    export(wrapper, n_num, n_cat, n_glm, path, cfg["opset"])
+    add_metadata(path, {
+        "description": f"MLP без тарифной формулы ({name}), ансамбль {len(nets)} сетей; частота убытков ОСАГО",
+        "version": __version__, "created": date.today().isoformat(), "experiment": name,
+        "seeds": [int(p.stem.rsplit("seed", 1)[1]) for p in paths], "n_params": count_parameters(wrapper),
+        "description_net": describe_net(nets[0]),
+    })
+    import onnxruntime as ort
+
+    rng = np.random.default_rng(0)
+    x_num = rng.normal(size=(64, n_num)).astype(np.float32)
+    x_cat = np.stack([rng.integers(0, len(v) + 1, 64) for v in prep.cat_vocab.values()], axis=1).astype(np.int64)
+    x_glm = rng.integers(0, 2, size=(64, n_glm)).astype(np.float32)
+    with torch.no_grad():
+        ref = wrapper(torch.from_numpy(x_num), torch.from_numpy(x_cat), torch.from_numpy(x_glm))[0].numpy()
+    sess = ort.InferenceSession(str(path))
+    feed = {"x_num": x_num, "x_cat": x_cat, "x_glm": x_glm}     # MLP не использует x_glm — вход удаляется при экспорте
+    got = sess.run(["log_freq"], {i.name: feed[i.name] for i in sess.get_inputs()})[0]
+    diff = float(np.abs(ref - got).max())
+    if diff > 1e-4:
+        raise SystemExit(f"mlp.onnx не совпадает с PyTorch: {diff:.2e}")
+    print(f"ONNX-модель для сравнения: {path} ({path.stat().st_size / 1024:.1f} КБ), |Δlog| {diff:.1e}")
+    return path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Экспорт итоговой модели в ONNX")
     parser.add_argument("--config", default="configs/export.yaml")
+    parser.add_argument("--only-mlp", action="store_true", help="экспортировать только MLP для сравнения")
     args = parser.parse_args()
-    out = run_export(load_config(args.config))
+    cfg = load_config(args.config)
+    if args.only_mlp:
+        export_compare_mlp(cfg)
+        return
+    out = run_export(cfg)
+    export_compare_mlp(cfg)
     if not out["run"]["equivalence_passed"]:
         raise SystemExit("Эквивалентность PyTorch и ONNX не подтверждена")
 

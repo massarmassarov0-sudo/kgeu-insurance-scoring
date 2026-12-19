@@ -91,11 +91,57 @@ def render(card: dict, reports_dir: Path) -> str:
     return "\n".join(L)
 
 
+WEB_MODELS = {"glm": "E1_glm_poisson", "mlp": "E2_mlp_ensemble", "cann": "CANN_final"}
+
+
+def web_meta(reports_dir: Path) -> dict:
+    """Справка для web-приложения (models/web_meta.json, попадает в Docker-образ вместе с моделями):
+    метрики трёх моделей на test и объём данных по клеткам «возраст × бонус-малус» — по нему
+    приложение предупреждает, что похожих полисов мало и прогноз ненадёжен."""
+    metrics = {r["model"]: r for r in _csv(reports_dir / "test_metrics.csv")}
+    out: dict = {"source": "reports/test_metrics.csv, reports/test_segments_age_bm.csv (test, 101 384 полиса)",
+                 "test_metrics": {}, "segments": []}
+    for key, name in WEB_MODELS.items():
+        if name in metrics:
+            r = metrics[name]
+            out["test_metrics"][key] = {"deviance": float(r["poisson_deviance"]), "d2": float(r["d2"]),
+                                        "gini": float(r["gini"]), "n_params": int(float(r["n_params"] or 0))}
+    for r in _csv(reports_dir / "test_segments_age_bm.csv"):
+        out["segments"].append({"age": r["age"], "bm": r["bm"], "exposure": round(float(r["e"]), 1),
+                                "claims": int(float(r["y"])), "ae_cann": round(float(r["ae_CANN_final"]), 3),
+                                "mu_glm": round(float(r["mu_E1_glm_poisson"]), 1),
+                                "mu_cann": round(float(r["mu_CANN_final"]), 1)})
+    boot = [r for r in _csv(reports_dir / "test_bootstrap.csv")
+            if r["model"] == "E1_glm_poisson" and r["metric"] == "poisson_deviance"]
+    if boot:
+        b = boot[0]
+        out["bootstrap_vs_glm"] = {"diff": float(b["diff_vs_final"]), "ci_low": float(b["diff_ci_low"]),
+                                   "ci_high": float(b["diff_ci_high"]), "share_cann_better": float(b["share_final_better"])}
+    out["groups"] = CORRECTION_GROUPS
+    return out
+
+
+# Группы полисов test, где сеть спорит с формулой: факт и ожидания обеих моделей (число аварий).
+# Источник: reports/app_demo.txt (python -m src.app) и раздел «кто прав» ноутбука 04 (группа > ×2,5:
+# 793 полиса, 142 аварии, A/E формулы 3,46, CANN 0,98 → ожидания 142/3,46 и 142/0,98).
+CORRECTION_GROUPS = [
+    {"name": "Все полисы test", "policies": 101384, "claims": 3901, "glm": 3948, "cann": 3917},
+    {"name": "Сеть снизила формулу (поправка < ×0,7)", "policies": 9107, "claims": 260, "glm": 446, "cann": 270},
+    {"name": "Сеть подняла формулу в 1,5–2,5 раза", "policies": 3592, "claims": 344, "glm": 171, "cann": 311},
+    {"name": "Сеть подняла формулу больше чем в 2,5 раза", "policies": 793, "claims": 142, "glm": 41, "cann": 145},
+    {"name": "Водители 51–70 лет, BM 51–70", "policies": 3755, "claims": 266, "glm": 161, "cann": 233},
+    {"name": "Водители 71+, BM 51–70", "policies": 619, "claims": 64, "glm": 32, "cann": 58},
+    {"name": "Молодые 18–20 лет", "policies": 1077, "claims": 93, "glm": 95, "cann": 92},
+]
+
+
 def write(models_dir: str | Path = "models", reports_dir: str | Path = "reports") -> Path:
     models_dir, reports_dir = Path(models_dir), Path(reports_dir)
     card = json.loads((models_dir / "model_card.json").read_text(encoding="utf-8"))
     out = models_dir / "model_card.md"
     out.write_text(render(card, reports_dir), encoding="utf-8")
+    (models_dir / "web_meta.json").write_text(json.dumps(web_meta(reports_dir), ensure_ascii=False, indent=1),
+                                              encoding="utf-8")
     return out
 
 

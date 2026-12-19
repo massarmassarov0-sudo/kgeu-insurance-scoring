@@ -140,6 +140,7 @@ class FrequencyModel:
 
     def run(self, inputs: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
         feed = {"x_num": inputs["x_num"], "x_cat": inputs["x_cat"], "x_glm": inputs["x_glm"].astype(np.float32)}
+        feed = {i.name: feed[i.name] for i in self.session.get_inputs()}   # у MLP без формулы нет входа x_glm
         names = [o.name for o in self.session.get_outputs()]
         return dict(zip(names, self.session.run(None, feed)))
 
@@ -172,8 +173,9 @@ def age_group(age: float) -> str:
     return labels[int(np.digitize(age, edges[1:-1], right=True))]
 
 
-# Эталонный полис для разложения тарифной формулы на множители: формула = база × множители признаков
-REFERENCE_POLICY = {"VehPower": 6, "VehAge": 5, "DrivAge": 60, "BonusMalus": 100, "Density": 1000,
+# Типичный полис портфеля — точка отсчёта для объяснений: «прогноз выше типичного в N раз, потому что …».
+# Самые частые значения: максимальная скидка BM 50, возраст 45, бензин, марка B1, регион R24 (Центр).
+REFERENCE_POLICY = {"VehPower": 6, "VehAge": 6, "DrivAge": 45, "BonusMalus": 50, "Density": 400,
                     "Area": "C", "VehBrand": "B1", "VehGas": "Regular", "Region": "R24"}
 FACTOR_GROUPS = {"logBonusMalus": "BonusMalus", "logDensity": "Density", "VehPowerG": "VehPower",
                  "VehAgeG": "VehAge", "DrivAgeG": "DrivAge", "VehBrand": "VehBrand", "VehGas": "VehGas",
@@ -240,6 +242,140 @@ def explain(fm: FrequencyModel, policies: list[dict[str, Any]]) -> list[dict[str
             "formula_base": base, "formula_factors": factors[i],
         })
     return out
+
+
+# --------------------------------------------------------------------------- три модели и объяснение для сотрудника
+
+PORTFOLIO_FREQ = 0.0739   # средняя частота убытков на полис-год по train (474 899 полисов)
+
+# Безаварийная «лестница» французского бонус-малуса: каждый год без аварий ×0,95 с отбрасыванием дробной части
+# коэффициента до сотых, от 100 (первый полис) до 50; авария умножает коэффициент на 1,25.
+BM_LADDER = (100, 95, 90, 85, 80, 76, 72, 68, 64, 60, 57, 54, 51, 50)
+
+MODELS = {
+    "glm": {"name": "Тарифная формула (GLM)", "short": "Формула",
+            "about": "GLM Пуассона: частота = база × множитель каждого признака; 48 коэффициентов"},
+    "mlp": {"name": "Нейросеть MLP", "short": "MLP",
+            "about": "обычная нейросеть без формулы (ансамбль 3 сетей), промежуточная ступень"},
+    "cann": {"name": "CANN — итоговая модель", "short": "CANN",
+             "about": "тарифная формула × поправка нейросети (PLE, ансамбль 3 сетей)"},
+}
+
+# Признаки, которые «убираются» по очереди при объяснении; плотность и зона связаны (ρ = 0,98) — меняются вместе
+EFFECT_GROUPS = {"BonusMalus": ["BonusMalus"], "DrivAge": ["DrivAge"], "VehPower": ["VehPower"],
+                 "VehAge": ["VehAge"], "Density": ["Density", "Area"], "VehBrand": ["VehBrand"],
+                 "VehGas": ["VehGas"], "Region": ["Region"]}
+
+
+def bm_group(bm: float) -> str:
+    return ("50" if bm <= 50 else "51-70" if bm <= 70 else "71-90" if bm <= 90 else "91-100" if bm <= 100
+            else "101-125" if bm <= 125 else "126+")
+
+
+def bm_note(bm: float) -> str:
+    """Что значение бонус-малуса говорит об истории водителя."""
+    b = round(bm)
+    if b == 100:
+        return "стартовое значение: первый полис или нет безаварийной истории"
+    if b > 100:
+        n = max(1, round(np.log(b / 100) / np.log(1.25)))
+        return f"малус: были аварии (каждая ×1,25; примерно {n} сверх старта)"
+    if b == 50:
+        return "максимальная скидка: много лет без аварий"
+    if b in BM_LADDER:
+        return f"{BM_LADDER.index(b)} лет без аварий от старта 100"
+    return "нет на безаварийной лестнице (…→64→60→57→…): похоже на недавнюю аварию после скидки"
+
+
+def risk_band(rel: float) -> str:
+    """Уровень риска по отношению к средней частоте портфеля."""
+    return "низкий" if rel < 0.8 else "средний" if rel < 1.5 else "повышенный" if rel < 3 else "высокий"
+
+
+class Scorer:
+    """Три модели одного полиса: тарифная формула (numpy), MLP (ONNX) и итоговая CANN (ONNX)."""
+
+    def __init__(self, models_dir: str | Path = "models"):
+        self.models_dir = Path(models_dir)
+        self.cann = FrequencyModel(self.models_dir)
+        self.mlp = FrequencyModel(self.models_dir, "mlp.onnx") if (self.models_dir / "mlp.onnx").exists() else None
+        self.encoder = self.cann.encoder
+        card, sev = _card(self.cann)
+        self.quantiles = np.asarray(card["risk_score_quantiles"])
+        self.severity = sev
+        path = self.models_dir / "web_meta.json"
+        self.web_meta = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"test_metrics": {}, "segments": []}
+        self.segments = {(r["age"], r["bm"]): r for r in self.web_meta["segments"]}
+
+    @property
+    def available(self) -> list[str]:
+        return [k for k in MODELS if k != "mlp" or self.mlp is not None]
+
+    def frequency(self, key: str, policies: list[Mapping[str, Any]]) -> dict[str, np.ndarray]:
+        """Частота по выбранной модели; для CANN дополнительно формула и поправка, для ансамблей — сети."""
+        if key == "glm":
+            x = self.encoder.encode(policies)["x_glm"]
+            f = np.exp(x @ self.cann.glm_params)
+            return {"freq": f, "members": None}
+        fm = self.cann if key == "cann" else self.mlp
+        if fm is None:
+            raise KeyError(key)
+        r = fm.predict(policies)
+        out = {"freq": r["freq"], "members": r["member_freq"]}
+        if key == "cann":
+            out.update(glm=r["glm_freq"], correction=r["correction"])
+        return out
+
+    def percentile(self, freq: float) -> int:
+        """Доля полисов портфеля (validation, 101 730), у которых прогноз ниже, — в процентах."""
+        return int(np.clip(np.searchsorted(self.quantiles, freq) - 1, 0, 100))
+
+    def explain(self, policy: Mapping[str, Any], key: str = "cann") -> dict[str, Any]:
+        """Прогноз полиса и разбор «почему»: для каждого признака — во сколько раз прогноз изменился бы,
+        если бы этот признак был как у типичного полиса (остальные без изменений).
+
+        Для тарифной формулы такие множители перемножаются точно; у нейросетей признаки взаимодействуют,
+        поэтому произведение множителей приблизительно равно отношению к типичному полису."""
+        t0 = time.perf_counter()
+        variants = [dict(policy)]
+        for cols in EFFECT_GROUPS.values():
+            variants.append({**policy, **{c: REFERENCE_POLICY[c] for c in cols}})
+        variants.append(dict(REFERENCE_POLICY))
+        r = self.frequency(key, variants)
+        f = r["freq"]
+        lam, ref = float(f[0]), float(f[-1])
+        effects = []
+        for i, (g, cols) in enumerate(EFFECT_GROUPS.items(), start=1):
+            ratio = lam / float(f[i])
+            same = all(str(policy[c]) == str(REFERENCE_POLICY[c]) for c in cols)
+            effects.append({"feature": g, "ratio": ratio, "same_as_typical": same})
+        effects.sort(key=lambda e: abs(np.log(e["ratio"])), reverse=True)
+        ms = (time.perf_counter() - t0) * 1000
+
+        claim = self.severity.get("credibility", {}).get("by_age", {}).get(age_group(float(policy["DrivAge"])),
+                                                                         self.severity["mean_claim"])
+        p0, p1 = float(np.exp(-lam)), float(lam * np.exp(-lam))
+        rel = lam / PORTFOLIO_FREQ
+        out: dict[str, Any] = {
+            "model": key, "freq": lam, "typical_freq": ref, "vs_typical": lam / ref, "vs_portfolio": rel,
+            "risk_score": self.percentile(lam), "risk_level": risk_band(rel),
+            "p_claims": {"0": p0, "1": p1, "2+": max(0.0, 1 - p0 - p1)},
+            "mean_claim": claim, "premium": lam * claim, "effects": effects, "inference_ms": ms,
+        }
+        if r["members"] is not None:
+            m = r["members"][0].astype(float)
+            out.update(members=m.tolist(), premium_low=float(m.min()) * claim, premium_high=float(m.max()) * claim)
+        if key == "cann":
+            corr = r["correction"]
+            out.update(formula_freq=float(r["glm"][0]), correction=float(corr[0]))
+            drivers = [{"feature": g, "ratio": float(corr[0] / corr[i])} for i, g in enumerate(EFFECT_GROUPS, start=1)]
+            out["correction_drivers"] = sorted(drivers, key=lambda d: abs(np.log(d["ratio"])), reverse=True)
+        seg = self.segments.get((age_group(float(policy["DrivAge"])), bm_group(float(policy["BonusMalus"]))))
+        if seg:
+            e = seg["exposure"]
+            out["support"] = {**seg, "level": "высокая" if e >= 500 else "средняя" if e >= 100 else "низкая"}
+        out["others"] = {k: float(self.frequency(k, [policy])["freq"][0]) for k in self.available if k != key}
+        return out
 
 
 def main() -> None:

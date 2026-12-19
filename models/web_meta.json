@@ -1,0 +1,460 @@
+{
+ "source": "reports/test_metrics.csv, reports/test_segments_age_bm.csv (test, 101 384 полиса)",
+ "test_metrics": {
+  "glm": {
+   "deviance": 0.23971777259621238,
+   "d2": 0.0441492454736615,
+   "gini": 0.28334574404118074,
+   "n_params": 48
+  },
+  "mlp": {
+   "deviance": 0.23723550989163303,
+   "d2": 0.054047020901023646,
+   "gini": 0.3128687984193318,
+   "n_params": 16131
+  },
+  "cann": {
+   "deviance": 0.23483451987299112,
+   "d2": 0.06362072958383713,
+   "gini": 0.32886750634311124,
+   "n_params": 29901
+  }
+ },
+ "segments": [
+  {
+   "age": "18-20",
+   "bm": "101-125",
+   "exposure": 30.5,
+   "claims": 15,
+   "ae_cann": 0.872,
+   "mu_glm": 13.0,
+   "mu_cann": 17.2
+  },
+  {
+   "age": "18-20",
+   "bm": "126+",
+   "exposure": 1.2,
+   "claims": 0,
+   "ae_cann": 0.0,
+   "mu_glm": 0.7,
+   "mu_cann": 0.9
+  },
+  {
+   "age": "18-20",
+   "bm": "50",
+   "exposure": 32.8,
+   "claims": 1,
+   "ae_cann": 0.433,
+   "mu_glm": 2.0,
+   "mu_cann": 2.3
+  },
+  {
+   "age": "18-20",
+   "bm": "51-70",
+   "exposure": 5.6,
+   "claims": 1,
+   "ae_cann": 1.348,
+   "mu_glm": 0.6,
+   "mu_cann": 0.7
+  },
+  {
+   "age": "18-20",
+   "bm": "71-90",
+   "exposure": 108.5,
+   "claims": 8,
+   "ae_cann": 0.703,
+   "mu_glm": 21.1,
+   "mu_cann": 11.4
+  },
+  {
+   "age": "18-20",
+   "bm": "91-100",
+   "exposure": 231.2,
+   "claims": 68,
+   "ae_cann": 1.14,
+   "mu_glm": 58.1,
+   "mu_cann": 59.6
+  },
+  {
+   "age": "21-25",
+   "bm": "101-125",
+   "exposure": 141.3,
+   "claims": 48,
+   "ae_cann": 0.996,
+   "mu_glm": 32.8,
+   "mu_cann": 48.2
+  },
+  {
+   "age": "21-25",
+   "bm": "126+",
+   "exposure": 13.2,
+   "claims": 6,
+   "ae_cann": 1.045,
+   "mu_glm": 5.0,
+   "mu_cann": 5.7
+  },
+  {
+   "age": "21-25",
+   "bm": "50",
+   "exposure": 68.2,
+   "claims": 2,
+   "ae_cann": 0.526,
+   "mu_glm": 2.9,
+   "mu_cann": 3.8
+  },
+  {
+   "age": "21-25",
+   "bm": "51-70",
+   "exposure": 152.0,
+   "claims": 6,
+   "ae_cann": 0.61,
+   "mu_glm": 11.0,
+   "mu_cann": 9.8
+  },
+  {
+   "age": "21-25",
+   "bm": "71-90",
+   "exposure": 1121.4,
+   "claims": 87,
+   "ae_cann": 0.857,
+   "mu_glm": 129.6,
+   "mu_cann": 101.6
+  },
+  {
+   "age": "21-25",
+   "bm": "91-100",
+   "exposure": 516.4,
+   "claims": 96,
+   "ae_cann": 0.952,
+   "mu_glm": 86.9,
+   "mu_cann": 100.8
+  },
+  {
+   "age": "26-30",
+   "bm": "101-125",
+   "exposure": 80.5,
+   "claims": 22,
+   "ae_cann": 1.102,
+   "mu_glm": 15.7,
+   "mu_cann": 20.0
+  },
+  {
+   "age": "26-30",
+   "bm": "126+",
+   "exposure": 8.6,
+   "claims": 4,
+   "ae_cann": 1.179,
+   "mu_glm": 3.0,
+   "mu_cann": 3.4
+  },
+  {
+   "age": "26-30",
+   "bm": "50",
+   "exposure": 260.0,
+   "claims": 12,
+   "ae_cann": 1.442,
+   "mu_glm": 9.4,
+   "mu_cann": 8.3
+  },
+  {
+   "age": "26-30",
+   "bm": "51-70",
+   "exposure": 1898.0,
+   "claims": 116,
+   "ae_cann": 1.124,
+   "mu_glm": 103.4,
+   "mu_cann": 103.2
+  },
+  {
+   "age": "26-30",
+   "bm": "71-90",
+   "exposure": 1665.9,
+   "claims": 148,
+   "ae_cann": 1.01,
+   "mu_glm": 157.9,
+   "mu_cann": 146.6
+  },
+  {
+   "age": "26-30",
+   "bm": "91-100",
+   "exposure": 399.5,
+   "claims": 68,
+   "ae_cann": 1.157,
+   "mu_glm": 56.0,
+   "mu_cann": 58.8
+  },
+  {
+   "age": "31-40",
+   "bm": "101-125",
+   "exposure": 88.9,
+   "claims": 30,
+   "ae_cann": 1.095,
+   "mu_glm": 24.0,
+   "mu_cann": 27.4
+  },
+  {
+   "age": "31-40",
+   "bm": "126+",
+   "exposure": 9.2,
+   "claims": 2,
+   "ae_cann": 0.496,
+   "mu_glm": 3.7,
+   "mu_cann": 4.0
+  },
+  {
+   "age": "31-40",
+   "bm": "50",
+   "exposure": 5644.3,
+   "claims": 221,
+   "ae_cann": 0.881,
+   "mu_glm": 258.6,
+   "mu_cann": 250.7
+  },
+  {
+   "age": "31-40",
+   "bm": "51-70",
+   "exposure": 4635.4,
+   "claims": 337,
+   "ae_cann": 0.998,
+   "mu_glm": 303.6,
+   "mu_cann": 337.6
+  },
+  {
+   "age": "31-40",
+   "bm": "71-90",
+   "exposure": 1777.2,
+   "claims": 186,
+   "ae_cann": 0.973,
+   "mu_glm": 218.2,
+   "mu_cann": 191.1
+  },
+  {
+   "age": "31-40",
+   "bm": "91-100",
+   "exposure": 406.0,
+   "claims": 43,
+   "ae_cann": 0.656,
+   "mu_glm": 76.5,
+   "mu_cann": 65.6
+  },
+  {
+   "age": "41-50",
+   "bm": "101-125",
+   "exposure": 58.7,
+   "claims": 16,
+   "ae_cann": 0.78,
+   "mu_glm": 20.2,
+   "mu_cann": 20.5
+  },
+  {
+   "age": "41-50",
+   "bm": "126+",
+   "exposure": 5.7,
+   "claims": 4,
+   "ae_cann": 1.374,
+   "mu_glm": 4.1,
+   "mu_cann": 2.9
+  },
+  {
+   "age": "41-50",
+   "bm": "50",
+   "exposure": 10029.6,
+   "claims": 590,
+   "ae_cann": 1.022,
+   "mu_glm": 599.9,
+   "mu_cann": 577.5
+  },
+  {
+   "age": "41-50",
+   "bm": "51-70",
+   "exposure": 2100.4,
+   "claims": 251,
+   "ae_cann": 1.041,
+   "mu_glm": 182.9,
+   "mu_cann": 241.1
+  },
+  {
+   "age": "41-50",
+   "bm": "71-90",
+   "exposure": 752.5,
+   "claims": 95,
+   "ae_cann": 0.883,
+   "mu_glm": 125.3,
+   "mu_cann": 107.6
+  },
+  {
+   "age": "41-50",
+   "bm": "91-100",
+   "exposure": 240.1,
+   "claims": 37,
+   "ae_cann": 0.869,
+   "mu_glm": 60.1,
+   "mu_cann": 42.6
+  },
+  {
+   "age": "51-70",
+   "bm": "101-125",
+   "exposure": 46.6,
+   "claims": 27,
+   "ae_cann": 1.674,
+   "mu_glm": 16.2,
+   "mu_cann": 16.1
+  },
+  {
+   "age": "51-70",
+   "bm": "126+",
+   "exposure": 5.3,
+   "claims": 2,
+   "ae_cann": 0.718,
+   "mu_glm": 2.6,
+   "mu_cann": 2.8
+  },
+  {
+   "age": "51-70",
+   "bm": "50",
+   "exposure": 13958.4,
+   "claims": 726,
+   "ae_cann": 1.011,
+   "mu_glm": 789.2,
+   "mu_cann": 717.9
+  },
+  {
+   "age": "51-70",
+   "bm": "51-70",
+   "exposure": 1929.1,
+   "claims": 266,
+   "ae_cann": 1.141,
+   "mu_glm": 161.5,
+   "mu_cann": 233.1
+  },
+  {
+   "age": "51-70",
+   "bm": "71-90",
+   "exposure": 695.9,
+   "claims": 93,
+   "ae_cann": 0.896,
+   "mu_glm": 109.4,
+   "mu_cann": 103.8
+  },
+  {
+   "age": "51-70",
+   "bm": "91-100",
+   "exposure": 176.6,
+   "claims": 33,
+   "ae_cann": 1.101,
+   "mu_glm": 40.4,
+   "mu_cann": 30.0
+  },
+  {
+   "age": "71+",
+   "bm": "101-125",
+   "exposure": 10.1,
+   "claims": 8,
+   "ae_cann": 2.166,
+   "mu_glm": 3.1,
+   "mu_cann": 3.7
+  },
+  {
+   "age": "71+",
+   "bm": "126+",
+   "exposure": 3.6,
+   "claims": 2,
+   "ae_cann": 0.991,
+   "mu_glm": 2.0,
+   "mu_cann": 2.0
+  },
+  {
+   "age": "71+",
+   "bm": "50",
+   "exposure": 3605.7,
+   "claims": 149,
+   "ae_cann": 0.928,
+   "mu_glm": 187.6,
+   "mu_cann": 160.5
+  },
+  {
+   "age": "71+",
+   "bm": "51-70",
+   "exposure": 429.0,
+   "claims": 64,
+   "ae_cann": 1.101,
+   "mu_glm": 32.4,
+   "mu_cann": 58.1
+  },
+  {
+   "age": "71+",
+   "bm": "71-90",
+   "exposure": 86.7,
+   "claims": 9,
+   "ae_cann": 0.633,
+   "mu_glm": 12.2,
+   "mu_cann": 14.2
+  },
+  {
+   "age": "71+",
+   "bm": "91-100",
+   "exposure": 25.0,
+   "claims": 2,
+   "ae_cann": 0.498,
+   "mu_glm": 5.5,
+   "mu_cann": 4.0
+  }
+ ],
+ "bootstrap_vs_glm": {
+  "diff": 0.004883252723221265,
+  "ci_low": 0.004072285076620083,
+  "ci_high": 0.00578660422033046,
+  "share_cann_better": 1.0
+ },
+ "groups": [
+  {
+   "name": "Все полисы test",
+   "policies": 101384,
+   "claims": 3901,
+   "glm": 3948,
+   "cann": 3917
+  },
+  {
+   "name": "Сеть снизила формулу (поправка < ×0,7)",
+   "policies": 9107,
+   "claims": 260,
+   "glm": 446,
+   "cann": 270
+  },
+  {
+   "name": "Сеть подняла формулу в 1,5–2,5 раза",
+   "policies": 3592,
+   "claims": 344,
+   "glm": 171,
+   "cann": 311
+  },
+  {
+   "name": "Сеть подняла формулу больше чем в 2,5 раза",
+   "policies": 793,
+   "claims": 142,
+   "glm": 41,
+   "cann": 145
+  },
+  {
+   "name": "Водители 51–70 лет, BM 51–70",
+   "policies": 3755,
+   "claims": 266,
+   "glm": 161,
+   "cann": 233
+  },
+  {
+   "name": "Водители 71+, BM 51–70",
+   "policies": 619,
+   "claims": 64,
+   "glm": 32,
+   "cann": 58
+  },
+  {
+   "name": "Молодые 18–20 лет",
+   "policies": 1077,
+   "claims": 93,
+   "glm": 95,
+   "cann": 92
+  }
+ ]
+}
