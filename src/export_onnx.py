@@ -9,7 +9,7 @@
        ONNX Runtime + предобработка numpy (как в web-приложении).
     4. Замеряет latency (p50/p95/p99) ONNX Runtime и PyTorch на CPU (и на GPU, если доступен).
     5. Пробует динамическое квантование INT8: размер и потеря точности.
-    6. Сохраняет models/model_card.json и отчёты reports/onnx_*.csv, reports/onnx_export.json.
+    6. Сохраняет models/model_card.json (+ .md) и отчёты reports/onnx_*.csv, reports/onnx_export.json.
 
 Запуск:
     python -m src.export_onnx --config configs/export.yaml
@@ -64,7 +64,8 @@ def describe_net(net: nn.Module) -> str:
     c = net.cfg
     enc = {"std": "числа как есть", "ple": "числа через PLE", "both": "числа как есть + PLE"}[c.num_enc]
     if c.num_enc != "std":
-        enc += f" ({max(len(e) - 1 for e in c.ple_edges)} интервалов → {c.ple_dim})"
+        bins = [len(e) - 1 for e in c.ple_edges]
+        enc += f" (до {max(bins)} интервалов на признак, всего {sum(bins)} → по {c.ple_dim} чисел)"
     width = net.body[0].in_features if len(net.body) else net.head.in_features
     layers = "→".join([str(width)] + [str(h) for h in c.hidden] + ["1"])
     drop = f", dropout {c.dropout:.2f}" if c.dropout else ""
@@ -317,7 +318,9 @@ def run_export(cfg: dict[str, Any]) -> dict[str, Any]:
            "providers_available": ort.get_available_providers(), "onnxruntime": ort.__version__,
            "torch": torch.__version__, "env": env_info()}
     (reports_dir / "onnx_export.json").write_text(json.dumps(run, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-    print(f"Model card: {models_dir / 'model_card.json'}")
+    from src.model_card import write as write_card_md
+    write_card_md(models_dir, reports_dir)
+    print(f"Model card: {models_dir / 'model_card.json'}, {models_dir / 'model_card.md'}")
     return {"equivalence": equiv, "latency": lat, "run": run, "card": card}
 
 

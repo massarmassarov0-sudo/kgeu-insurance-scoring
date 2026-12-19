@@ -9,3 +9,10 @@ tests
 **/__pycache__
 **/.ipynb_checkpoints
 *.md
+research
+# в образ идут только файлы, нужные для инференса
+models/experiments
+models/*.pt
+models/*.cbm
+models/glm_sev.json
+models/model_selection.json

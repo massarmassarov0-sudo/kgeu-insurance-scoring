@@ -172,21 +172,72 @@ def age_group(age: float) -> str:
     return labels[int(np.digitize(age, edges[1:-1], right=True))]
 
 
+# Эталонный полис для разложения тарифной формулы на множители: формула = база × множители признаков
+REFERENCE_POLICY = {"VehPower": 6, "VehAge": 5, "DrivAge": 60, "BonusMalus": 100, "Density": 1000,
+                    "Area": "C", "VehBrand": "B1", "VehGas": "Regular", "Region": "R24"}
+FACTOR_GROUPS = {"logBonusMalus": "BonusMalus", "logDensity": "Density", "VehPowerG": "VehPower",
+                 "VehAgeG": "VehAge", "DrivAgeG": "DrivAge", "VehBrand": "VehBrand", "VehGas": "VehGas",
+                 "Region": "Region"}
+
+
+def risk_level(score: int) -> str:
+    return "низкий" if score < 40 else "средний" if score < 80 else "повышенный" if score < 95 else "высокий"
+
+
+def _card(fm: FrequencyModel) -> tuple[dict, dict]:
+    """model_card.json и severity.json читаются один раз и кэшируются в объекте модели."""
+    if not hasattr(fm, "_card_cache"):
+        card = json.loads((fm.models_dir / "model_card.json").read_text(encoding="utf-8"))
+        sev = json.loads((fm.models_dir / "severity.json").read_text(encoding="utf-8"))
+        fm._card_cache = (card, sev)
+    return fm._card_cache
+
+
+def formula_factors(fm: FrequencyModel, policies: list[Mapping[str, Any]]) -> tuple[float, list[dict[str, float]]]:
+    """Тарифная формула как произведение: база (эталонный полис) × множитель каждого признака.
+
+    Множитель признака = exp(Σ βⱼ·(xⱼ − xⱼ эталона)) по столбцам этого признака; произведение базы и всех
+    множителей в точности равно частоте по формуле."""
+    cols = fm.encoder.glm_columns
+    x = fm.encoder.encode(policies)["x_glm"]
+    if not hasattr(fm, "_ref_cache"):
+        ref = fm.encoder.encode([REFERENCE_POLICY])["x_glm"][0]
+        fm._ref_cache = (ref, float(np.exp(ref @ fm.glm_params)))
+    ref, base = fm._ref_cache
+    out = []
+    for row in x:
+        contrib = (row - ref) * fm.glm_params
+        mult = {}
+        for j, name in enumerate(cols):
+            g = FACTOR_GROUPS.get(name.split("=", 1)[0])
+            if g:
+                mult[g] = mult.get(g, 0.0) + contrib[j]
+        out.append({g: float(np.exp(v)) for g, v in mult.items()})
+    return base, out
+
+
 def explain(fm: FrequencyModel, policies: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Прогноз и его разложение для показа: формула × поправка сети, риск-скор, чистая премия."""
+    """Прогноз и его разложение для показа: формула × поправка сети, риск-скор, вероятности числа аварий,
+    чистая премия с диапазоном (разброс сетей ансамбля)."""
     r = fm.predict(policies)
-    card = json.loads((fm.models_dir / "model_card.json").read_text(encoding="utf-8"))
+    card, sev = _card(fm)
     quantiles = np.asarray(card["risk_score_quantiles"])
-    sev = json.loads((fm.models_dir / "severity.json").read_text(encoding="utf-8"))
     by_age = sev.get("credibility", {}).get("by_age", {})
+    base, factors = formula_factors(fm, policies)
     out = []
     for i, p in enumerate(policies):
-        claim = by_age.get(age_group(p["DrivAge"]), sev["mean_claim"])
+        claim = by_age.get(age_group(float(p["DrivAge"])), sev["mean_claim"])
+        lam = float(r["freq"][i])
+        members = r["member_freq"][i].tolist()
+        score = int(np.clip(np.searchsorted(quantiles, lam) - 1, 0, 100))
+        p0, p1 = float(np.exp(-lam)), float(lam * np.exp(-lam))
         out.append({
-            "freq": r["freq"][i], "glm_freq": r["glm_freq"][i], "correction": r["correction"][i],
-            "members": r["member_freq"][i].tolist(),
-            "risk_score": int(np.clip(np.searchsorted(quantiles, r["freq"][i]) - 1, 0, 100)),
-            "mean_claim": claim, "premium": r["freq"][i] * claim,
+            "freq": lam, "glm_freq": float(r["glm_freq"][i]), "correction": float(r["correction"][i]),
+            "members": members, "risk_score": score, "risk_level": risk_level(score),
+            "p_claims": {"0": p0, "1": p1, "2+": max(0.0, 1 - p0 - p1)},
+            "mean_claim": claim, "premium": lam * claim,
+            "premium_low": min(members) * claim, "premium_high": max(members) * claim,
+            "formula_base": base, "formula_factors": factors[i],
         })
     return out
 

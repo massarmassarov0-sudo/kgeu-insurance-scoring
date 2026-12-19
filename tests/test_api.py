@@ -1,13 +1,89 @@
+import math
+
+import pytest
 from fastapi.testclient import TestClient
 
 from src.api import app
 
-client = TestClient(app)
+GOOD = {"DrivAge": 45, "BonusMalus": 50, "VehPower": 6, "VehAge": 2, "Density": 800,
+        "Area": "C", "VehBrand": "B12", "VehGas": "Diesel", "Region": "R24"}
 
 
-def test_health_ok():
-    response = client.get("/health")
-    assert response.status_code == 200
-    body = response.json()
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:      # with — чтобы отработал lifespan (загрузка ONNX-модели)
+        yield c
+
+
+def test_health_ok(client):
+    body = client.get("/health").json()
     assert body["status"] == "ok"
+    assert body["model_loaded"] is True
     assert "version" in body
+
+
+def test_predict_response_shape(client):
+    r = client.post("/predict", json=GOOD)
+    assert r.status_code == 200
+    body = r.json()
+    res = body["result"]
+    assert 0 < res["frequency"] < 2
+    assert 0 <= res["risk_score"] <= 100
+    assert res["premium"]["low"] <= res["premium"]["estimate"] <= res["premium"]["high"]
+    assert len(res["members_frequency"]) == 3
+    assert res["frequency"] == pytest.approx(sum(res["members_frequency"]) / 3, rel=1e-3)
+    assert sum(res["claims_probability"].values()) == pytest.approx(1, abs=1e-3)
+    assert body["model"]["runtime"].startswith("ONNX Runtime")
+    assert body["model"]["inference_ms"] >= 0
+    assert res["explanation"]
+
+
+def test_formula_factors_multiply_to_formula(client):
+    res = client.post("/predict", json={**GOOD, "DrivAge": 72, "BonusMalus": 62}).json()["result"]
+    prod = res["formula"]["base"] * math.prod(f["multiplier"] for f in res["formula"]["factors"])
+    assert prod == pytest.approx(res["frequency_formula"], rel=1e-3)
+    assert res["frequency"] == pytest.approx(res["frequency_formula"] * res["nn_correction"], rel=1e-3)
+
+
+@pytest.mark.parametrize("patch, word", [
+    ({"DrivAge": 150}, "Возраст водителя"),
+    ({"BonusMalus": 10}, "Бонус-малус"),
+    ({"Density": "много"}, "нужно число"),
+    ({"Region": "R99"}, "Регион"),
+    ({"VehGas": "Electric"}, "Топливо"),
+])
+def test_invalid_input_rejected_with_message(client, patch, word):
+    r = client.post("/predict", json={**GOOD, **patch})
+    assert r.status_code == 422
+    assert any(word in e for e in r.json()["errors"])
+
+
+def test_missing_field_and_broken_body(client):
+    bad = dict(GOOD); bad.pop("DrivAge")
+    r = client.post("/predict", json=bad)
+    assert r.status_code == 422 and any("не заполнено" in e for e in r.json()["errors"])
+    r = client.post("/predict", content=b"{not json", headers={"Content-Type": "application/json"})
+    assert r.status_code == 422
+    r = client.post("/predict")
+    assert r.status_code == 422
+
+
+def test_batch_and_csv(client):
+    r = client.post("/predict/batch", json={"policies": [GOOD, {**GOOD, "DrivAge": 20, "BonusMalus": 100}]})
+    assert r.status_code == 200 and r.json()["n"] == 2
+    assert r.json()["results"][1]["frequency"] > r.json()["results"][0]["frequency"]
+    tpl = client.get("/api/template.csv").text
+    r = client.post("/predict/csv", files={"file": ("p.csv", tpl.encode(), "text/csv")})
+    assert r.status_code == 200 and r.json()["n"] == 3
+    r = client.post("/predict/csv", files={"file": ("p.csv", b"", "text/csv")})
+    assert r.status_code == 422
+    r = client.post("/predict/csv", files={"file": ("p.csv", b"DrivAge;BonusMalus\n45;50\n", "text/csv")})
+    assert r.status_code == 422 and any("нет колонки" in e for e in r.json()["errors"])
+
+
+def test_web_page_and_meta(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "Скоринг риска" in r.text
+    meta = client.get("/api/meta").json()
+    assert {"Area", "VehBrand", "VehGas", "Region"} <= set(meta["categories"])
+    assert meta["model"]["n_parameters"] > 0

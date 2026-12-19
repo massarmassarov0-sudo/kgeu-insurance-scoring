@@ -32,7 +32,13 @@ jobs:
         run: |
           docker compose up -d
           for i in $(seq 1 30); do
-            if curl -fs http://localhost:8000/health; then echo; docker compose down; exit 0; fi
+            if curl -fs http://localhost:8000/health; then
+              echo
+              curl -fs -X POST http://localhost:8000/predict -H "Content-Type: application/json" \
+                -d '{"DrivAge":45,"BonusMalus":50,"VehPower":6,"VehAge":2,"Density":800,"Area":"C","VehBrand":"B12","VehGas":"Diesel","Region":"R24"}' \
+                || { docker compose logs; exit 1; }
+              echo; docker compose down; exit 0
+            fi
             sleep 2
           done
           docker compose logs
