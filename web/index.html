@@ -10,99 +10,71 @@
 <header>
   <div class="wrap head">
     <h1>Скоринг риска полиса ОСАГО</h1>
-    <span class="sub">оценка полиса для сотрудника страховой</span>
+    <nav class="tabs">
+      <button class="tab active" data-mode="single" type="button">Оценка полиса</button>
+      <button class="tab" data-mode="compare" type="button">Формула vs CANN</button>
+    </nav>
   </div>
 </header>
 
 <main class="wrap">
-  <nav class="tabs">
-    <button class="tab active" data-mode="single" type="button">Оценка полиса</button>
-    <button class="tab" data-mode="compare" type="button">Формула vs CANN</button>
-  </nav>
-  <section class="card controls">
-    <div class="row" id="models-row">
-      <span class="row-label">Модель</span>
-      <div class="models" id="models"></div>
+  <form id="form" class="card" novalidate>
+    <div class="top">
+      <label class="pick">Пример<select id="example"></select></label>
+      <label class="pick" id="model-pick">Модель<select id="model"></select></label>
     </div>
-    <div class="row">
-      <span class="row-label">Готовые случаи</span>
-      <div class="examples" id="examples"></div>
+    <div class="fields">
+      <label>Возраст<input name="DrivAge" type="number" step="1"></label>
+      <label>Бонус-малус<input name="BonusMalus" type="number" step="1"></label>
+      <label>Мощность<input name="VehPower" type="number" step="1"></label>
+      <label>Авто, лет<input name="VehAge" type="number" step="1"></label>
+      <label>Марка<select name="VehBrand"></select></label>
+      <label>Топливо<select name="VehGas"></select></label>
+      <label>Плотность<input name="Density" type="number" step="1"></label>
+      <label>Зона<select name="Area"></select></label>
+      <label>Регион<select name="Region"></select></label>
+      <button type="submit" class="primary" id="submit">Рассчитать</button>
     </div>
+    <div id="errors" class="errors" hidden></div>
+  </form>
 
-    <form id="form" novalidate>
-      <div class="fields">
-        <label>Возраст<input name="DrivAge" type="number" step="1" value="45"></label>
-        <label title="100 — первый полис; каждый год без аварий ×0,95 (до 50); авария ×1,25">Бонус-малус
-          <input name="BonusMalus" type="number" step="1" value="50"></label>
-        <label>Мощность<input name="VehPower" type="number" step="1" value="6"></label>
-        <label>Авто, лет<input name="VehAge" type="number" step="1" value="2"></label>
-        <label>Марка<select name="VehBrand"></select></label>
-        <label>Топливо<select name="VehGas"></select></label>
-        <label title="чел./км²">Плотность<input name="Density" type="number" step="1" value="800"></label>
-        <label>Зона<select name="Area"></select></label>
-        <label class="wide">Регион<select name="Region"></select></label>
-        <button type="submit" class="primary" id="submit">Рассчитать</button>
+  <!-- вкладка «Оценка полиса» -->
+  <section id="single" class="card" hidden>
+    <div class="answer">
+      <div>
+        <div class="cap">Риск</div>
+        <div class="level" id="level"></div>
+        <div class="line" id="freq"></div>
+        <div class="line muted" id="rank"></div>
       </div>
-      <div id="errors" class="errors" hidden></div>
-    </form>
+      <div class="money">
+        <div class="cap">Чистая премия</div>
+        <div class="big" id="premium"></div>
+        <div class="line muted">в год</div>
+      </div>
+    </div>
+    <div id="fact" class="note warn" hidden></div>
+    <h3>Почему</h3>
+    <div id="reasons" class="reasons"></div>
+    <div id="chain" class="line muted" hidden></div>
+    <div id="warning" class="note warn" hidden></div>
   </section>
 
-  <section id="result" hidden>
-    <div id="fact" class="fact" hidden></div>
-
-    <div class="kpis">
-      <div class="kpi">
-        <div class="kpi-label">Частота аварий</div>
-        <div class="kpi-value" id="k-freq">—</div>
-        <div class="kpi-sub" id="k-freq-sub"></div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-label">Риск-скор <span class="info" id="score-info" tabindex="0">?</span></div>
-        <div class="kpi-value"><span id="k-score">—</span><small> / 100</small> <span class="pill" id="k-level"></span></div>
-        <div class="gauge"><div id="k-gauge"></div></div>
-        <div class="kpi-sub" id="k-score-sub"></div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-label">Чистая премия</div>
-        <div class="kpi-value" id="k-prem">—</div>
-        <div class="kpi-sub" id="k-prem-sub"></div>
-      </div>
-    </div>
-
-    <div class="cols">
-      <div class="card">
-        <h2>Почему такой прогноз</h2>
-        <p class="summary" id="summary"></p>
-        <div id="factors" class="factors"></div>
-        <p class="foot" id="factors-foot"></p>
-      </div>
-      <div class="card">
-        <h2>Сравнение моделей</h2>
-        <div id="compare" class="compare"></div>
-        <div id="chain" class="chain" hidden></div>
-        <ul id="notes" class="notes"></ul>
-        <p class="foot" id="reliability"></p>
-      </div>
-    </div>
-    <p class="meta" id="meta"></p>
-  </section>
-
-  <section id="cmp" hidden>
-    <div class="cmp-cols">
-      <div class="card side" id="cmp-glm"></div>
-      <div class="card side cann" id="cmp-cann"></div>
-    </div>
-    <div class="card verdict">
-      <h2 id="v-head"></h2>
-      <p id="v-why"></p>
-      <div id="v-fact"></div>
+  <!-- вкладка «Формула vs CANN» -->
+  <section id="compare" hidden>
+    <div class="two">
+      <div class="card side" id="side-glm"></div>
+      <div class="card side cann" id="side-cann"></div>
     </div>
     <div class="card">
-      <h2>Кто прав в целом: проверка на тестовой выборке</h2>
-      <div class="ev-stats" id="ev-stats"></div>
-      <p class="foot">Группы полисов test (101 384 полиса, модели их не видели): сколько аварий было на самом деле
-        и сколько ожидала каждая модель. Ближе к факту — точнее.</p>
-      <div id="ev-groups" class="groups"></div>
+      <h3 id="why-head"></h3>
+      <p id="why"></p>
+      <div id="check"></div>
+    </div>
+    <div class="card">
+      <h3>Кто точнее на тестовой выборке</h3>
+      <table class="tbl" id="groups"></table>
+      <p class="line muted" id="overall"></p>
     </div>
   </section>
 </main>
