@@ -87,6 +87,7 @@ def load_model() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     load_model()
+    log.info("интерфейс: http://localhost:8000  ·  документация API: http://localhost:8000/docs")
     yield
 
 
