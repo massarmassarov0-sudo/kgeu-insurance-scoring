@@ -184,6 +184,8 @@ async def validation_handler(request: Request, exc: RequestValidationError):
 async def access_log(request: Request, call_next):
     t0 = time.perf_counter()
     response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static"):
+        response.headers["Cache-Control"] = "no-cache"      # после обновления браузер не должен показывать старые стили
     if request.url.path not in ("/health",) and not request.url.path.startswith("/static"):
         log.info("%s %s → %d за %.1f мс", request.method, request.url.path, response.status_code,
                  (time.perf_counter() - t0) * 1000)

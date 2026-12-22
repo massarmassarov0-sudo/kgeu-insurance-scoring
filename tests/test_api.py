@@ -92,6 +92,8 @@ def test_batch(client):
 def test_web_page_and_meta(client):
     r = client.get("/")
     assert r.status_code == 200 and "Скоринг риска" in r.text
+    for path in ("/", "/static/style.css", "/static/app.js"):    # без этого браузер берёт старые стили из кэша
+        assert client.get(path).headers["cache-control"] == "no-cache"
     meta = client.get("/api/meta").json()
     assert {"Area", "VehBrand", "VehGas", "Region"} <= set(meta["categories"])
     assert [m["key"] for m in meta["models"]] == ["glm", "mlp", "catboost", "cann"]
