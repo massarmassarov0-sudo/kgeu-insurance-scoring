@@ -12,7 +12,7 @@ COPY requirements-app.txt .
 RUN pip install -r requirements-app.txt
 
 # только код инференса, интерфейс и ONNX-модель с параметрами предобработки (без PyTorch и весов экспериментов)
-COPY src/__init__.py src/inference.py src/api.py src/
+COPY src/__init__.py src/inference.py src/catboost_lite.py src/api.py src/
 COPY web/ web/
 COPY models/ models/
 

@@ -23,6 +23,8 @@ from typing import Any, Iterable, Mapping
 
 import numpy as np
 
+from src.catboost_lite import CatBoostLite
+
 NUM_FEATURES = ["VehPower", "VehAge", "DrivAge", "BonusMalus", "Density"]
 CAT_FEATURES = ["Area", "VehBrand", "VehGas", "Region"]
 FEATURES = NUM_FEATURES + CAT_FEATURES
@@ -244,7 +246,7 @@ def explain(fm: FrequencyModel, policies: list[dict[str, Any]]) -> list[dict[str
     return out
 
 
-# --------------------------------------------------------------------------- три модели и объяснение для сотрудника
+# --------------------------------------------------------------------------- четыре модели и объяснение для сотрудника
 
 PORTFOLIO_FREQ = 0.0739   # средняя частота убытков на полис-год по train (474 899 полисов)
 
@@ -252,13 +254,16 @@ PORTFOLIO_FREQ = 0.0739   # средняя частота убытков на п
 # коэффициента до сотых, от 100 (первый полис) до 50; авария умножает коэффициент на 1,25.
 BM_LADDER = (100, 95, 90, 85, 80, 76, 72, 68, 64, 60, 57, 54, 51, 50)
 
+# Порядок — от простой модели к итоговой, так же стоят карточки на вкладке «Сравнение моделей»
 MODELS = {
-    "glm": {"name": "Тарифная формула (GLM)", "short": "Формула",
-            "about": "GLM Пуассона: частота = база × множитель каждого признака; 48 коэффициентов"},
-    "mlp": {"name": "Нейросеть MLP", "short": "MLP",
-            "about": "обычная нейросеть без формулы (ансамбль 3 сетей), промежуточная ступень"},
-    "cann": {"name": "CANN — итоговая", "short": "CANN",
-             "about": "тарифная формула × поправка нейросети (PLE, ансамбль 3 сетей)"},
+    "glm": {"name": "Тарифная формула", "short": "Формула",
+            "about": "Так считают в страховых: средний риск умножается на коэффициент за каждый признак."},
+    "mlp": {"name": "Простая нейросеть", "short": "MLP",
+            "about": "Учится с нуля только на данных, тарифную формулу не знает."},
+    "catboost": {"name": "CatBoost", "short": "CatBoost",
+                 "about": "Сотни небольших деревьев решений, каждое исправляет ошибки предыдущих."},
+    "cann": {"name": "CANN", "short": "CANN",
+             "about": "Наша модель: берёт тарифную формулу, а нейросеть поправляет её там, где она ошибается."},
 }
 
 # Признаки, которые «убираются» по очереди при объяснении; плотность и зона связаны (ρ = 0,98) — меняются вместе
@@ -293,12 +298,14 @@ def risk_band(rel: float) -> str:
 
 
 class Scorer:
-    """Три модели одного полиса: тарифная формула (numpy), MLP (ONNX) и итоговая CANN (ONNX)."""
+    """Четыре модели одного полиса: тарифная формула (numpy), MLP (ONNX), CatBoost (numpy) и итоговая CANN (ONNX)."""
 
     def __init__(self, models_dir: str | Path = "models"):
         self.models_dir = Path(models_dir)
         self.cann = FrequencyModel(self.models_dir)
         self.mlp = FrequencyModel(self.models_dir, "mlp.onnx") if (self.models_dir / "mlp.onnx").exists() else None
+        cb = self.models_dir / "catboost_lite.json.gz"
+        self.catboost = CatBoostLite.load(cb) if cb.exists() else None
         self.encoder = self.cann.encoder
         card, sev = _card(self.cann)
         self.quantiles = np.asarray(card["risk_score_quantiles"])
@@ -309,7 +316,7 @@ class Scorer:
 
     @property
     def available(self) -> list[str]:
-        return [k for k in MODELS if k != "mlp" or self.mlp is not None]
+        return [k for k in MODELS if k not in ("mlp", "catboost") or getattr(self, k) is not None]
 
     def frequency(self, key: str, policies: list[Mapping[str, Any]]) -> dict[str, np.ndarray]:
         """Частота по выбранной модели; для CANN дополнительно формула и поправка, для ансамблей — сети."""
@@ -317,7 +324,9 @@ class Scorer:
             x = self.encoder.encode(policies)["x_glm"]
             f = np.exp(x @ self.cann.glm_params)
             return {"freq": f, "members": None}
-        fm = self.cann if key == "cann" else self.mlp
+        if key == "catboost" and self.catboost is not None:
+            return {"freq": self.catboost.predict(self.encoder.base(policies)), "members": None}
+        fm = {"cann": self.cann, "mlp": self.mlp}.get(key)
         if fm is None:
             raise KeyError(key)
         r = fm.predict(policies)

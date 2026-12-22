@@ -4,79 +4,77 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Скоринг риска полиса ОСАГО</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2315131f'/%3E%3Cpath d='M7 21a9 9 0 0 1 18 0' fill='none' stroke='%238f88ff' stroke-width='3.4' stroke-linecap='round'/%3E%3Cpath d='M16 21l5-6' stroke='%23fff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preload" href="/static/fonts/onest.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <div class="wrap head">
-    <div class="brand"><span class="logo">R</span><div><h1>Скоринг риска полиса ОСАГО</h1><span class="tag">оценка полиса для сотрудника страховой</span></div></div>
-    <nav class="tabs">
-      <button class="tab active" data-mode="single" type="button">Оценка полиса</button>
-      <button class="tab" data-mode="compare" type="button">Формула vs CANN</button>
-    </nav>
+<header class="wrap">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><path class="arc" d="M7 21a9 9 0 0 1 18 0"/><path class="hand" d="M16 21l5-6"/></svg>
+    <span>Скоринг риска</span>
   </div>
+  <nav class="tabs" aria-label="Разделы">
+    <button class="tab" data-mode="single" type="button">Оценка полиса</button>
+    <button class="tab" data-mode="compare" type="button">Сравнение моделей</button>
+  </nav>
 </header>
 
 <main class="wrap">
-  <form id="form" class="card" novalidate>
-    <div class="top">
-      <label class="pick">Пример<select id="example"></select></label>
-      <label class="pick" id="model-pick">Модель<select id="model"></select></label>
+  <div class="intro">
+    <h1 id="title"></h1>
+    <p id="subtitle"></p>
+  </div>
+
+  <form id="form" class="panel" novalidate>
+    <div class="examples">
+      <span class="label">Примеры</span>
+      <div id="examples" class="chips"></div>
     </div>
-    <div class="fields">
-      <label>Возраст<input name="DrivAge" type="number" step="1"></label>
-      <label>Бонус-малус<input name="BonusMalus" type="number" step="1"></label>
-      <label>Мощность<input name="VehPower" type="number" step="1"></label>
-      <label>Авто, лет<input name="VehAge" type="number" step="1"></label>
-      <label>Марка<select name="VehBrand"></select></label>
-      <label>Топливо<select name="VehGas"></select></label>
-      <label>Плотность<input name="Density" type="number" step="1"></label>
-      <label>Зона<select name="Area"></select></label>
-      <label>Регион<select name="Region"></select></label>
-      <button type="submit" class="primary" id="submit">Рассчитать</button>
+    <div class="groups">
+      <fieldset class="driver">
+        <legend>Водитель</legend>
+        <label>Возраст<span class="in"><input name="DrivAge" type="number" step="1"><i>лет</i></span></label>
+        <label>Бонус-малус<span class="in"><input name="BonusMalus" type="number" step="1"><i id="bm-hint"></i></span></label>
+      </fieldset>
+      <fieldset class="car">
+        <legend>Машина</legend>
+        <label>Возраст машины<span class="in"><input name="VehAge" type="number" step="1"><i>лет</i></span></label>
+        <label>Класс мощности<span class="in"><input name="VehPower" type="number" step="1"></span></label>
+        <label>Код марки<span class="in"><select name="VehBrand"></select></span></label>
+        <label>Топливо<span class="in"><select name="VehGas"></select></span></label>
+      </fieldset>
+      <fieldset class="place">
+        <legend>Где живёт водитель</legend>
+        <label class="wide">Регион<span class="in"><select name="Region"></select></span></label>
+        <label>Тип местности<span class="in"><select name="Area"></select></span></label>
+        <label>Плотность населения<span class="in"><input name="Density" type="number" step="1"><i>чел./км²</i></span></label>
+      </fieldset>
     </div>
-    <div id="errors" class="errors" hidden></div>
+    <div class="foot">
+      <div id="errors" class="errors" role="alert" hidden></div>
+      <button type="submit" class="primary" id="submit">Рассчитать риск</button>
+    </div>
   </form>
 
   <!-- вкладка «Оценка полиса» -->
-  <section id="single" class="card" hidden>
-    <div class="hero">
-      <div class="ring" id="ring"><div class="ring-in"><b id="score"></b><span>риск-скор</span></div></div>
-      <div class="hero-main">
-        <div class="cap">Уровень риска</div>
-        <div class="level-text" id="level"></div>
-        <div class="line" id="freq"></div>
-        <div class="line muted" id="rank"></div>
-      </div>
-      <div class="money">
-        <div class="cap">Чистая премия</div>
-        <div class="big" id="premium"></div>
-        <div class="muted">в год</div>
-      </div>
+  <section id="single" hidden>
+    <div class="answer">
+      <div class="panel meters" id="meters"></div>
+      <div class="panel price" id="price"></div>
     </div>
-    <div id="fact" class="note" hidden></div>
-    <h3>Почему такой риск</h3>
-    <div id="reasons" class="reasons"></div>
-    <div id="chain" class="chain" hidden></div>
-    <div id="warning" class="note" hidden></div>
+    <div id="notes"></div>
+    <div class="panel why">
+      <h2>Почему такой риск</h2>
+      <div id="chain"></div>
+      <div id="factors"></div>
+    </div>
   </section>
 
-  <!-- вкладка «Формула vs CANN» -->
+  <!-- вкладка «Сравнение моделей» -->
   <section id="compare" hidden>
-    <div class="two">
-      <div class="card side" id="side-glm"></div>
-      <div class="card side cann" id="side-cann"></div>
-    </div>
-    <div class="card">
-      <div class="why-head" id="why-head"></div>
-      <p id="why"></p>
-      <div id="check"></div>
-    </div>
-    <div class="card">
-      <h3>Кто точнее на тестовой выборке</h3>
-      <table class="tbl" id="groups"></table>
-      <div class="overall" id="overall"></div>
-    </div>
+    <div class="plans" id="plans"></div>
+    <div class="panel verdict" id="verdict"></div>
   </section>
 </main>
 <script src="/static/app.js"></script>

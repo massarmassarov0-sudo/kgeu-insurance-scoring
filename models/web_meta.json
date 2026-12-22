@@ -13,6 +13,12 @@
    "gini": 0.3128687984193318,
    "n_params": 16131
   },
+  "catboost": {
+   "deviance": 0.23508371544899384,
+   "d2": 0.06262708703173459,
+   "gini": 0.32795442147471243,
+   "n_params": 764
+  },
   "cann": {
    "deviance": 0.23483451987299112,
    "d2": 0.06362072958383713,
@@ -28,6 +34,7 @@
    "claims": 15,
    "ae_cann": 0.872,
    "mu_glm": 13.0,
+   "mu_catboost": 16.5,
    "mu_cann": 17.2
   },
   {
@@ -37,6 +44,7 @@
    "claims": 0,
    "ae_cann": 0.0,
    "mu_glm": 0.7,
+   "mu_catboost": 0.5,
    "mu_cann": 0.9
   },
   {
@@ -46,6 +54,7 @@
    "claims": 1,
    "ae_cann": 0.433,
    "mu_glm": 2.0,
+   "mu_catboost": 3.7,
    "mu_cann": 2.3
   },
   {
@@ -55,6 +64,7 @@
    "claims": 1,
    "ae_cann": 1.348,
    "mu_glm": 0.6,
+   "mu_catboost": 0.5,
    "mu_cann": 0.7
   },
   {
@@ -64,6 +74,7 @@
    "claims": 8,
    "ae_cann": 0.703,
    "mu_glm": 21.1,
+   "mu_catboost": 10.9,
    "mu_cann": 11.4
   },
   {
@@ -73,6 +84,7 @@
    "claims": 68,
    "ae_cann": 1.14,
    "mu_glm": 58.1,
+   "mu_catboost": 61.5,
    "mu_cann": 59.6
   },
   {
@@ -82,6 +94,7 @@
    "claims": 48,
    "ae_cann": 0.996,
    "mu_glm": 32.8,
+   "mu_catboost": 50.8,
    "mu_cann": 48.2
   },
   {
@@ -91,6 +104,7 @@
    "claims": 6,
    "ae_cann": 1.045,
    "mu_glm": 5.0,
+   "mu_catboost": 5.1,
    "mu_cann": 5.7
   },
   {
@@ -100,6 +114,7 @@
    "claims": 2,
    "ae_cann": 0.526,
    "mu_glm": 2.9,
+   "mu_catboost": 5.2,
    "mu_cann": 3.8
   },
   {
@@ -109,6 +124,7 @@
    "claims": 6,
    "ae_cann": 0.61,
    "mu_glm": 11.0,
+   "mu_catboost": 9.7,
    "mu_cann": 9.8
   },
   {
@@ -118,6 +134,7 @@
    "claims": 87,
    "ae_cann": 0.857,
    "mu_glm": 129.6,
+   "mu_catboost": 97.4,
    "mu_cann": 101.6
   },
   {
@@ -127,6 +144,7 @@
    "claims": 96,
    "ae_cann": 0.952,
    "mu_glm": 86.9,
+   "mu_catboost": 102.6,
    "mu_cann": 100.8
   },
   {
@@ -136,6 +154,7 @@
    "claims": 22,
    "ae_cann": 1.102,
    "mu_glm": 15.7,
+   "mu_catboost": 22.8,
    "mu_cann": 20.0
   },
   {
@@ -145,6 +164,7 @@
    "claims": 4,
    "ae_cann": 1.179,
    "mu_glm": 3.0,
+   "mu_catboost": 2.8,
    "mu_cann": 3.4
   },
   {
@@ -154,6 +174,7 @@
    "claims": 12,
    "ae_cann": 1.442,
    "mu_glm": 9.4,
+   "mu_catboost": 9.3,
    "mu_cann": 8.3
   },
   {
@@ -163,6 +184,7 @@
    "claims": 116,
    "ae_cann": 1.124,
    "mu_glm": 103.4,
+   "mu_catboost": 109.4,
    "mu_cann": 103.2
   },
   {
@@ -172,6 +194,7 @@
    "claims": 148,
    "ae_cann": 1.01,
    "mu_glm": 157.9,
+   "mu_catboost": 146.3,
    "mu_cann": 146.6
   },
   {
@@ -181,6 +204,7 @@
    "claims": 68,
    "ae_cann": 1.157,
    "mu_glm": 56.0,
+   "mu_catboost": 62.2,
    "mu_cann": 58.8
   },
   {
@@ -190,6 +214,7 @@
    "claims": 30,
    "ae_cann": 1.095,
    "mu_glm": 24.0,
+   "mu_catboost": 29.0,
    "mu_cann": 27.4
   },
   {
@@ -199,6 +224,7 @@
    "claims": 2,
    "ae_cann": 0.496,
    "mu_glm": 3.7,
+   "mu_catboost": 3.6,
    "mu_cann": 4.0
   },
   {
@@ -208,6 +234,7 @@
    "claims": 221,
    "ae_cann": 0.881,
    "mu_glm": 258.6,
+   "mu_catboost": 261.4,
    "mu_cann": 250.7
   },
   {
@@ -217,6 +244,7 @@
    "claims": 337,
    "ae_cann": 0.998,
    "mu_glm": 303.6,
+   "mu_catboost": 334.7,
    "mu_cann": 337.6
   },
   {
@@ -226,6 +254,7 @@
    "claims": 186,
    "ae_cann": 0.973,
    "mu_glm": 218.2,
+   "mu_catboost": 190.3,
    "mu_cann": 191.1
   },
   {
@@ -235,6 +264,7 @@
    "claims": 43,
    "ae_cann": 0.656,
    "mu_glm": 76.5,
+   "mu_catboost": 63.7,
    "mu_cann": 65.6
   },
   {
@@ -244,6 +274,7 @@
    "claims": 16,
    "ae_cann": 0.78,
    "mu_glm": 20.2,
+   "mu_catboost": 19.3,
    "mu_cann": 20.5
   },
   {
@@ -253,6 +284,7 @@
    "claims": 4,
    "ae_cann": 1.374,
    "mu_glm": 4.1,
+   "mu_catboost": 2.3,
    "mu_cann": 2.9
   },
   {
@@ -262,6 +294,7 @@
    "claims": 590,
    "ae_cann": 1.022,
    "mu_glm": 599.9,
+   "mu_catboost": 567.7,
    "mu_cann": 577.5
   },
   {
@@ -271,6 +304,7 @@
    "claims": 251,
    "ae_cann": 1.041,
    "mu_glm": 182.9,
+   "mu_catboost": 242.7,
    "mu_cann": 241.1
   },
   {
@@ -280,6 +314,7 @@
    "claims": 95,
    "ae_cann": 0.883,
    "mu_glm": 125.3,
+   "mu_catboost": 110.8,
    "mu_cann": 107.6
   },
   {
@@ -289,6 +324,7 @@
    "claims": 37,
    "ae_cann": 0.869,
    "mu_glm": 60.1,
+   "mu_catboost": 39.5,
    "mu_cann": 42.6
   },
   {
@@ -298,6 +334,7 @@
    "claims": 27,
    "ae_cann": 1.674,
    "mu_glm": 16.2,
+   "mu_catboost": 14.2,
    "mu_cann": 16.1
   },
   {
@@ -307,6 +344,7 @@
    "claims": 2,
    "ae_cann": 0.718,
    "mu_glm": 2.6,
+   "mu_catboost": 1.8,
    "mu_cann": 2.8
   },
   {
@@ -316,6 +354,7 @@
    "claims": 726,
    "ae_cann": 1.011,
    "mu_glm": 789.2,
+   "mu_catboost": 727.9,
    "mu_cann": 717.9
   },
   {
@@ -325,6 +364,7 @@
    "claims": 266,
    "ae_cann": 1.141,
    "mu_glm": 161.5,
+   "mu_catboost": 241.6,
    "mu_cann": 233.1
   },
   {
@@ -334,6 +374,7 @@
    "claims": 93,
    "ae_cann": 0.896,
    "mu_glm": 109.4,
+   "mu_catboost": 105.6,
    "mu_cann": 103.8
   },
   {
@@ -343,6 +384,7 @@
    "claims": 33,
    "ae_cann": 1.101,
    "mu_glm": 40.4,
+   "mu_catboost": 27.4,
    "mu_cann": 30.0
   },
   {
@@ -352,6 +394,7 @@
    "claims": 8,
    "ae_cann": 2.166,
    "mu_glm": 3.1,
+   "mu_catboost": 4.5,
    "mu_cann": 3.7
   },
   {
@@ -361,6 +404,7 @@
    "claims": 2,
    "ae_cann": 0.991,
    "mu_glm": 2.0,
+   "mu_catboost": 1.7,
    "mu_cann": 2.0
   },
   {
@@ -370,6 +414,7 @@
    "claims": 149,
    "ae_cann": 0.928,
    "mu_glm": 187.6,
+   "mu_catboost": 159.4,
    "mu_cann": 160.5
   },
   {
@@ -379,6 +424,7 @@
    "claims": 64,
    "ae_cann": 1.101,
    "mu_glm": 32.4,
+   "mu_catboost": 59.8,
    "mu_cann": 58.1
   },
   {
@@ -388,6 +434,7 @@
    "claims": 9,
    "ae_cann": 0.633,
    "mu_glm": 12.2,
+   "mu_catboost": 15.3,
    "mu_cann": 14.2
   },
   {
@@ -397,6 +444,7 @@
    "claims": 2,
    "ae_cann": 0.498,
    "mu_glm": 5.5,
+   "mu_catboost": 4.8,
    "mu_cann": 4.0
   }
  ],

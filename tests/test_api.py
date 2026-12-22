@@ -39,10 +39,10 @@ def test_predict_response_shape(client):
     assert res["summary"] and res["factors"]
 
 
-@pytest.mark.parametrize("model", ["glm", "mlp", "cann"])
+@pytest.mark.parametrize("model", ["glm", "mlp", "catboost", "cann"])
 def test_every_model_and_comparison(client, model):
     res = client.post(f"/predict?model={model}", json={**GOOD, "DrivAge": 72, "BonusMalus": 62}).json()["result"]
-    assert set(res["compare"]) == {"glm", "mlp", "cann"}
+    assert set(res["compare"]) == {"glm", "mlp", "catboost", "cann"}
     assert res["compare"][model] == pytest.approx(res["frequency"], rel=1e-4)
     top = res["factors"][0]
     assert top["feature"] == "BonusMalus" and top["ratio"] > 1      # BM 62 — главный фактор повышения
@@ -94,19 +94,20 @@ def test_web_page_and_meta(client):
     assert r.status_code == 200 and "Скоринг риска" in r.text
     meta = client.get("/api/meta").json()
     assert {"Area", "VehBrand", "VehGas", "Region"} <= set(meta["categories"])
-    assert [m["key"] for m in meta["models"]] == ["glm", "mlp", "cann"]
+    assert [m["key"] for m in meta["models"]] == ["glm", "mlp", "catboost", "cann"]
     assert len(meta["examples"]) >= 6 and any("fact" in e for e in meta["examples"])
     for e in meta["examples"]:                                   # все готовые случаи проходят проверку
         assert client.post("/predict", json=e["policy"]).status_code == 200
 
 
 def test_compare_tab_data(client):
-    """Вкладка «Формула vs CANN»: случаи с объяснением и проверка по факту на test."""
+    """Вкладка «Сравнение моделей»: описания, метрики четырёх моделей и проверка по факту на test."""
     meta = client.get("/api/meta").json()
-    assert len(meta["compare_cases"]) >= 5 and all(c["why"] for c in meta["compare_cases"])
-    ev = meta["evidence"]
-    assert ev["test_metrics"]["cann"]["d2"] > ev["test_metrics"]["glm"]["d2"]
-    assert ev["groups"][0]["claims"] > 0
-    case = meta["compare_cases"][0]["policy"]
-    rel = client.post("/predict?model=cann", json=case).json()["result"]["reliability"]
-    assert rel["expected_glm"] > 0 and rel["expected_cann"] > 0
+    assert all(m["about"] and m["test"]["d2"] > 0 for m in meta["models"])
+    assert all(e["why"] for e in meta["examples"])
+    d2 = {m["key"]: m["test"]["d2"] for m in meta["models"]}
+    assert d2["cann"] > d2["mlp"] > d2["glm"]
+    case = next(e["policy"] for e in meta["examples"] if e["policy"]["BonusMalus"] == 62)
+    res = client.post("/predict?model=cann", json=case).json()["result"]
+    assert min(res["reliability"][f"expected_{k}"] for k in ("glm", "catboost", "cann")) > 0
+    assert res["cann"]["driver"]["feature"] == "BonusMalus"        # поправку сети вызвал бонус-малус

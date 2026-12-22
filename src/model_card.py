@@ -91,12 +91,12 @@ def render(card: dict, reports_dir: Path) -> str:
     return "\n".join(L)
 
 
-WEB_MODELS = {"glm": "E1_glm_poisson", "mlp": "E2_mlp_ensemble", "cann": "CANN_final"}
+WEB_MODELS = {"glm": "E1_glm_poisson", "mlp": "E2_mlp_ensemble", "catboost": "CB_catboost", "cann": "CANN_final"}
 
 
 def web_meta(reports_dir: Path) -> dict:
     """Справка для web-приложения (models/web_meta.json, попадает в Docker-образ вместе с моделями):
-    метрики трёх моделей на test и объём данных по клеткам «возраст × бонус-малус» — по нему
+    метрики четырёх моделей на test и объём данных по клеткам «возраст × бонус-малус» — по нему
     приложение предупреждает, что похожих полисов мало и прогноз ненадёжен."""
     metrics = {r["model"]: r for r in _csv(reports_dir / "test_metrics.csv")}
     out: dict = {"source": "reports/test_metrics.csv, reports/test_segments_age_bm.csv (test, 101 384 полиса)",
@@ -110,6 +110,7 @@ def web_meta(reports_dir: Path) -> dict:
         out["segments"].append({"age": r["age"], "bm": r["bm"], "exposure": round(float(r["e"]), 1),
                                 "claims": int(float(r["y"])), "ae_cann": round(float(r["ae_CANN_final"]), 3),
                                 "mu_glm": round(float(r["mu_E1_glm_poisson"]), 1),
+                                "mu_catboost": round(float(r["mu_CB_catboost"]), 1),
                                 "mu_cann": round(float(r["mu_CANN_final"]), 1)})
     boot = [r for r in _csv(reports_dir / "test_bootstrap.csv")
             if r["model"] == "E1_glm_poisson" and r["metric"] == "poisson_deviance"]

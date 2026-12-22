@@ -1,12 +1,12 @@
-"""Web-сервис скоринга риска полиса ОСАГО. Инференс — только через ONNX Runtime (src/inference.py).
+"""Web-сервис скоринга риска полиса ОСАГО. Инференс итоговой модели — через ONNX Runtime (src/inference.py).
 
     uvicorn src.api:app --host 0.0.0.0 --port 8000
 
 Эндпоинты:
     GET  /                 — web-интерфейс для сотрудника (web/index.html)
     GET  /health           — состояние сервиса и моделей
-    GET  /api/meta         — справочники формы, диапазоны, готовые случаи, список моделей
-    POST /predict?model=…  — один полис (JSON) → прогноз с объяснением; model = cann (по умолчанию), mlp, glm
+    GET  /api/meta         — справочники формы, диапазоны, готовые примеры, список моделей
+    POST /predict?model=…  — один полис (JSON) → прогноз с объяснением; model = cann (по умолчанию), catboost, mlp, glm
     POST /predict/batch    — список полисов (JSON, до 1000), итоговая модель
 """
 
@@ -46,7 +46,7 @@ if not log.handlers:
 log.setLevel(os.getenv("LOG_LEVEL", "INFO"))
 
 RU = {"DrivAge": "Возраст водителя", "BonusMalus": "Бонус-малус", "VehPower": "Мощность автомобиля",
-      "VehAge": "Возраст автомобиля", "Density": "Плотность населения", "Area": "Зона", "VehBrand": "Марка",
+      "VehAge": "Возраст машины", "Density": "Плотность населения", "Area": "Зона", "VehBrand": "Марка",
       "VehGas": "Топливо", "Region": "Регион"}
 
 REGION_NAMES = {"R11": "Иль-де-Франс", "R21": "Шампань — Арденны", "R22": "Пикардия", "R23": "Верхняя Нормандия",
@@ -59,65 +59,43 @@ AREA_NAMES = {"A": "A — сельская местность", "B": "B", "C": "
               "F": "F — центр крупного города"}
 GAS_NAMES = {"Regular": "бензин", "Diesel": "дизель"}
 
-# Готовые случаи для показа. «fact» — реальный полис из test: что произошло на самом деле.
+# Готовые примеры, общие для обеих вкладок. «why» — почему модели сходятся или расходятся (вкладка сравнения),
+# «fact» — реальный полис из test: что произошло на самом деле.
 EXAMPLES = [
-    {"title": "Опытный водитель", "hint": "максимальная скидка, низкий риск",
-     "policy": {"DrivAge": 45, "BonusMalus": 50, "VehPower": 6, "VehAge": 2, "Density": 800, "Area": "C",
-                "VehBrand": "B12", "VehGas": "Diesel", "Region": "R24"}},
-    {"title": "Молодой, первый полис", "hint": "20 лет, BM 100, Париж",
-     "policy": {"DrivAge": 20, "BonusMalus": 100, "VehPower": 7, "VehAge": 10, "Density": 5000, "Area": "E",
-                "VehBrand": "B1", "VehGas": "Regular", "Region": "R11"}},
-    {"title": "Молодой без аварий", "hint": "19 лет, BM 90: сеть снижает формулу",
-     "policy": {"DrivAge": 19, "BonusMalus": 90, "VehPower": 4, "VehAge": 10, "Density": 575, "Area": "D",
-                "VehBrand": "B4", "VehGas": "Regular", "Region": "R31"}},
-    {"title": "Пожилой после аварии", "hint": "72 года, BM 62: сеть повышает формулу",
-     "policy": {"DrivAge": 72, "BonusMalus": 62, "VehPower": 6, "VehAge": 12, "Density": 1000, "Area": "C",
-                "VehBrand": "B2", "VehGas": "Regular", "Region": "R82"}},
-    {"title": "Аварийный водитель", "hint": "BM 150: несколько аварий",
-     "policy": {"DrivAge": 40, "BonusMalus": 150, "VehPower": 6, "VehAge": 6, "Density": 400, "Area": "C",
-                "VehBrand": "B1", "VehGas": "Regular", "Region": "R24"}},
-    {"title": "Промах модели", "hint": "реальный полис из test: 3 аварии за полгода",
-     "policy": {"DrivAge": 64, "BonusMalus": 50, "VehPower": 6, "VehAge": 10, "Density": 206, "Area": "C",
-                "VehBrand": "B2", "VehGas": "Diesel", "Region": "R82"},
-     "fact": {"exposure": 0.48, "claims": 3}},
-    {"title": "Мало данных", "hint": "75 лет, BM 100: редкое сочетание",
-     "policy": {"DrivAge": 75, "BonusMalus": 100, "VehPower": 5, "VehAge": 8, "Density": 300, "Area": "C",
-                "VehBrand": "B1", "VehGas": "Regular", "Region": "R24"}},
-]
-
-# Случаи для вкладки «Формула vs CANN»: где сеть лучше формулы, где они равны и где обе ненадёжны.
-COMPARE_CASES = [
-    {"title": "Пожилой после аварии", "hint": "72 года, BM 62",
-     "policy": {"DrivAge": 72, "BonusMalus": 62, "VehPower": 6, "VehAge": 12, "Density": 1000, "Area": "C",
-                "VehBrand": "B2", "VehGas": "Regular", "Region": "R82"},
-     "why": "BM 62 = 50 × 1,25: водитель с максимальной скидкой недавно попал в аварию. Формула видит BM как "
-            "плавную степень и считает 62 почти лучшим значением. Сеть через PLE заметила, что значения вне "
-            "безаварийной лестницы — признак свежей аварии, а у пожилых это особенно опасно."},
-    {"title": "Зрелый водитель после аварии", "hint": "58 лет, BM 58",
-     "policy": {"DrivAge": 58, "BonusMalus": 58, "VehPower": 7, "VehAge": 8, "Density": 600, "Area": "C",
-                "VehBrand": "B1", "VehGas": "Diesel", "Region": "R24"},
-     "why": "Та же история: BM 58 нет на безаварийной лестнице (…→60→57→…). Формула занижает риск всей группы "
-            "51–70 лет с BM 51–70 почти на 40 %, сеть — на 12 %."},
-    {"title": "Молодой, 2 года без аварий", "hint": "19 лет, BM 90",
-     "policy": {"DrivAge": 19, "BonusMalus": 90, "VehPower": 4, "VehAge": 10, "Density": 575, "Area": "D",
-                "VehBrand": "B4", "VehGas": "Regular", "Region": "R31"},
-     "why": "Формула умножает «молодой» на «BM 90» независимо и сильно завышает риск. Сеть учитывает сочетание: "
-            "молодой водитель, который уже два года ездит без аварий, аварийнее среднего ненамного."},
-    {"title": "Молодой новичок", "hint": "20 лет, BM 100",
-     "policy": {"DrivAge": 20, "BonusMalus": 100, "VehPower": 7, "VehAge": 10, "Density": 5000, "Area": "E",
-                "VehBrand": "B1", "VehGas": "Regular", "Region": "R11"},
-     "why": "Эффект BM зависит от возраста: у молодых разница между BM 100 и BM 50 больше (×3,8–4,8), чем у "
-            "зрелых (×3,4). У формулы она одна для всех (×4,25), сеть это взаимодействие учитывает."},
-    {"title": "Типичный опытный водитель", "hint": "45 лет, BM 50: модели согласны",
+    {"title": "Опытный", "hint": "45 лет, максимальная скидка",
      "policy": {"DrivAge": 45, "BonusMalus": 50, "VehPower": 6, "VehAge": 2, "Density": 800, "Area": "C",
                 "VehBrand": "B12", "VehGas": "Diesel", "Region": "R24"},
-     "why": "Для обычных полисов формула и сеть дают почти одно и то же: поправка ≈ ×1. Выигрыш CANN — "
-            "в нестандартных сочетаниях, а не во всех полисах."},
-    {"title": "Мало данных", "hint": "40 лет, BM 150: обеим верить осторожно",
+     "why": "Обычный полис: формула описывает его хорошо, поправка нейросети близка к единице. "
+            "Выигрыш CANN — в нестандартных сочетаниях признаков."},
+    {"title": "Новичок", "hint": "20 лет, первый полис, Париж",
+     "policy": {"DrivAge": 20, "BonusMalus": 100, "VehPower": 7, "VehAge": 10, "Density": 5000, "Area": "E",
+                "VehBrand": "B1", "VehGas": "Regular", "Region": "R11"},
+     "why": "У молодых бонус-малус влияет на риск сильнее, чем у зрелых водителей. "
+            "В формуле его влияние одинаково для любого возраста."},
+    {"title": "Молодой без аварий", "hint": "19 лет, бонус-малус 90",
+     "policy": {"DrivAge": 19, "BonusMalus": 90, "VehPower": 4, "VehAge": 10, "Density": 575, "Area": "D",
+                "VehBrand": "B4", "VehGas": "Regular", "Region": "R31"},
+     "why": "Формула отдельно умножает на «молодой» и на «бонус-малус 90» и завышает риск. Остальные модели "
+            "видят сочетание: водитель молодой, но уже ездит без аварий."},
+    {"title": "Пожилой после аварии", "hint": "72 года, бонус-малус 62",
+     "policy": {"DrivAge": 72, "BonusMalus": 62, "VehPower": 6, "VehAge": 12, "Density": 1000, "Area": "C",
+                "VehBrand": "B2", "VehGas": "Regular", "Region": "R82"},
+     "why": "62 = 50 × 1,25: у водителя была максимальная скидка, и он недавно попал в аварию. Для формулы 62 — "
+            "просто хорошее значение, а CANN и CatBoost распознают в нём след свежей аварии."},
+    {"title": "Аварийный", "hint": "40 лет, бонус-малус 150",
      "policy": {"DrivAge": 40, "BonusMalus": 150, "VehPower": 6, "VehAge": 6, "Density": 400, "Area": "C",
                 "VehBrand": "B1", "VehGas": "Regular", "Region": "R24"},
-     "why": "Полисов с BM выше 125 в данных очень мало, проверить по факту, кто прав, нельзя. Обе модели "
-            "продолжают общий тренд «больше BM — больше риск»; такой полис нужно смотреть вручную."},
+     "why": "Полисов с бонус-малусом выше 125 в данных очень мало, поэтому всем моделям здесь стоит верить осторожно."},
+    {"title": "Мало данных", "hint": "75 лет, бонус-малус 100",
+     "policy": {"DrivAge": 75, "BonusMalus": 100, "VehPower": 5, "VehAge": 8, "Density": 300, "Area": "C",
+                "VehBrand": "B1", "VehGas": "Regular", "Region": "R24"},
+     "why": "Редкое сочетание: в этом возрасте почти у всех уже есть скидка. Такой полис лучше проверить вручную."},
+    {"title": "Промах модели", "hint": "реальный полис: 3 аварии за полгода",
+     "policy": {"DrivAge": 64, "BonusMalus": 50, "VehPower": 6, "VehAge": 10, "Density": 206, "Area": "C",
+                "VehBrand": "B2", "VehGas": "Diesel", "Region": "R82"},
+     "fact": {"exposure": 0.48, "claims": 3},
+     "why": "По признакам это спокойный водитель, и все модели дают низкий риск. Серию аварий у конкретного человека "
+            "по этим данным предсказать нельзя."},
 ]
 
 RISK_SCORE_DEFINITION = ("Риск-скор — место полиса на шкале портфеля: у стольких процентов полисов прогноз ниже. "
@@ -145,7 +123,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Скоринг риска в автостраховании", version=__version__, lifespan=lifespan,
               description="Частота страховых случаев и чистая премия полиса ОСАГО с объяснением прогноза. "
-                          "Модели: тарифная формула, MLP, CANN с PLE (итоговая); ONNX Runtime.")
+                          "Итоговая модель — CANN с PLE (ONNX Runtime); для сравнения — тарифная формула, MLP, CatBoost.")
 if WEB_DIR.exists():
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
@@ -256,7 +234,7 @@ def _x(r: float) -> str:
 def _value(p: dict, g: str) -> tuple[str, str]:
     """Значение признака и короткая подсказка, что оно значит для риска."""
     if g == "BonusMalus":
-        return f"BM {p['BonusMalus']:g}", bm_note(p["BonusMalus"])
+        return f"{p['BonusMalus']:g}", bm_note(p["BonusMalus"])
     if g == "DrivAge":
         a = p["DrivAge"]
         note = ("молодой водитель" if a <= 20 else "небольшой стаж" if a <= 25 else "пожилой водитель" if a >= 71 else "")
@@ -283,7 +261,19 @@ def _claims(n: int) -> str:
     return f"{n} {w}"
 
 
-FACTOR_NAMES = {**RU, "Density": "Плотность и зона", "VehAge": "Возраст автомобиля", "VehPower": "Мощность"}
+FACTOR_NAMES = {**RU, "Density": "Плотность населения и зона", "VehPower": "Мощность"}
+
+
+def _driver(p: dict, r: dict) -> dict | None:
+    """Признак, который сильнее всего сдвинул поправку нейросети в её сторону (вверх или вниз)."""
+    c = r["correction"]
+    same = [d for d in r["correction_drivers"] if np.log(d["ratio"]) * np.log(c) > 0]
+    if not same or abs(np.log(same[0]["ratio"])) <= np.log(1.1):
+        return None
+    d = same[0]
+    value, note = _value(p, d["feature"])
+    return {"feature": d["feature"], "name": FACTOR_NAMES[d["feature"]], "value": value, "note": note,
+            "ratio": round(d["ratio"], 4)}
 
 
 def _result(p: dict, r: dict, sc: Scorer) -> dict:
@@ -300,7 +290,7 @@ def _result(p: dict, r: dict, sc: Scorer) -> dict:
     vt = r["vs_typical"]
     head = (f"в {_n(vt, 1)} раза выше" if vt >= 1.1 else f"в {_n(1 / vt, 1)} раза ниже" if vt <= 0.9 else "на уровне")
     summary = f"Прогноз {head} типичного полиса"
-    reasons = [f"{f['value']} {_x(f['ratio'])}" for f in up] + [f"{f['value']} {_x(f['ratio'])}" for f in down]
+    reasons = [f"{f['name'].lower()} {f['value']} {_x(f['ratio'])}" for f in up + down]
     if reasons:
         summary += ": " + ", ".join(reasons)
     summary += "."
@@ -308,10 +298,8 @@ def _result(p: dict, r: dict, sc: Scorer) -> dict:
     notes = []
     if r["model"] == "cann":
         c = r["correction"]
-        same = [d for d in r["correction_drivers"] if np.log(d["ratio"]) * np.log(c) > 0]   # в ту же сторону
-        d = same[0] if same else None
-        why = (f", в основном из-за признака «{FACTOR_NAMES[d['feature']].lower()}» ({_x(d['ratio'])})"
-               if d and abs(np.log(d["ratio"])) > np.log(1.1) else "")
+        d = _driver(p, r)
+        why = f", в основном из-за признака «{d['name'].lower()}» ({_x(d['ratio'])})" if d else ""
         if c >= 1.2 or c <= 0.83:
             notes.append(f"Формула даёт {_n(r['formula_freq'], 3)}, нейросеть {'повысила' if c > 1 else 'снизила'} "
                          f"прогноз в {_n(max(c, 1 / c), 1)} раза{why}.")
@@ -326,7 +314,7 @@ def _result(p: dict, r: dict, sc: Scorer) -> dict:
         lo, hi = min(allf, key=allf.get), max(allf, key=allf.get)
         each = ", ".join(f"{MODELS[k]['short']} {_n(allf[k], 3)}" for k in MODELS if k in allf)
         notes.append(f"Модели расходятся в {_n(allf[hi] / allf[lo], 1)} раза ({each}). Опираться на CANN: "
-                     "на тестовой выборке она точнее всех и её сильные поправки подтверждались фактом.")
+                     "её сильные поправки к формуле подтверждались фактом на тестовой выборке.")
 
     res = {
         "frequency": round(lam, 5),
@@ -341,21 +329,23 @@ def _result(p: dict, r: dict, sc: Scorer) -> dict:
         "factors": factors,
         "notes": notes,
         "compare": {k: round(v, 5) for k, v in allf.items()},
-        "reliability": ({"level": sup["level"], "segment": f"возраст {sup['age']}, BM {sup['bm']}",
+        "reliability": ({"level": sup["level"], "segment": f"возраст {sup['age']}, бонус-малус {sup['bm']}",
                          "exposure": sup["exposure"], "claims": sup["claims"],
-                         "expected_glm": sup.get("mu_glm"), "expected_cann": sup.get("mu_cann")} if sup else None),
+                         "expected_glm": sup.get("mu_glm"),
+                         "expected_catboost": sup.get("mu_catboost"), "expected_cann": sup.get("mu_cann")} if sup else None),
     }
     if "members" in r:
         res["members_frequency"] = [round(v, 5) for v in r["members"]]
     if r["model"] == "cann":
-        res["cann"] = {"formula": round(r["formula_freq"], 5), "correction": round(r["correction"], 4)}
+        res["cann"] = {"formula": round(r["formula_freq"], 5), "correction": round(r["correction"], 4),
+                       "driver": _driver(p, r)}
     return res
 
 
 def _model_info(sc: Scorer, key: str, ms: float) -> dict:
     m = MODELS[key]
     return {"key": key, "name": m["name"], "about": m["about"], "test": sc.web_meta["test_metrics"].get(key),
-            "version": __version__, "runtime": "ONNX Runtime (CPU)" if key != "glm" else "numpy (формула)",
+            "version": __version__, "runtime": "ONNX Runtime (CPU)" if key in ("cann", "mlp") else "numpy",
             "inference_ms": round(ms, 2)}
 
 
@@ -381,7 +371,7 @@ def health() -> dict[str, object]:
 
 @app.get("/api/meta")
 def meta() -> dict[str, Any]:
-    """Справочники для формы, диапазоны, готовые случаи и список моделей."""
+    """Справочники для формы, диапазоны, готовые примеры и список моделей."""
     sc = _scorer()
     vocab = sc.encoder.cat_vocab
     names = {"Area": AREA_NAMES, "VehGas": GAS_NAMES, "Region": REGION_NAMES}
@@ -394,13 +384,12 @@ def meta() -> dict[str, Any]:
         "models": [{"key": k, **MODELS[k], "test": sc.web_meta["test_metrics"].get(k)} for k in sc.available],
         "typical_policy": REFERENCE_POLICY,
         "risk_score_definition": RISK_SCORE_DEFINITION,
-        "compare_cases": COMPARE_CASES,
         "evidence": {k: sc.web_meta.get(k) for k in ("test_metrics", "bootstrap_vs_glm", "groups")},
     }
 
 
 @app.post("/predict")
-def predict(policy: Policy, model: str = Query("cann", description="cann (итоговая), mlp или glm")) -> dict[str, Any]:
+def predict(policy: Policy, model: str = Query("cann", description="cann (итоговая), catboost, mlp или glm")) -> dict[str, Any]:
     """Прогноз для одного полиса с объяснением по выбранной модели."""
     sc = _scorer()
     if model not in sc.available:

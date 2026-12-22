@@ -1,14 +1,21 @@
-// Интерфейс сотрудника: параметры полиса → POST /predict?model=… Всё считает сервер (ONNX Runtime).
+// Интерфейс сотрудника: параметры полиса → POST /predict?model=… Все расчёты выполняет сервер.
 const $ = s => document.querySelector(s);
-const fmt = (v, d = 3) => Number(v).toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d });
-const money = v => Number(v).toLocaleString("ru-RU") + " €";
+const fmt = (v, d = 2) => Number(v).toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d });
+const money = v => fmt(Math.round(v), 0) + " €";
 const times = r => fmt(r, r >= 1.95 ? 1 : 2);
-const NUM = ["DrivAge", "BonusMalus", "VehPower", "VehAge", "Density"];
-const CAT = ["Area", "VehBrand", "VehGas", "Region"];
-let META = null, MODE = "single", EXAMPLE = null;
-const cases = () => MODE === "compare" ? META.compare_cases : META.examples;
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+const low = t => t.charAt(0).toLowerCase() + t.slice(1);
 const plural = (n, one, few, many) => n % 10 === 1 && n % 100 !== 11 ? one
   : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many;
+const crashes = n => `${n} ${plural(n, "авария", "аварии", "аварий")}`;
+const NUM = ["DrivAge", "BonusMalus", "VehPower", "VehAge", "Density"];
+const CAT = ["Area", "VehBrand", "VehGas", "Region"];
+const LEVELS = ["низкий", "средний", "повышенный", "высокий"];
+const TEXT = {
+  single: ["Оценка полиса", "Введите данные: модель рассчитает, как часто ждать аварий и сколько компания выплатит."],
+  compare: ["Сравнение моделей", "Один и тот же полис оценивают четыре модели, от простой тарифной формулы до нашей."],
+};
+let META = null, MODE = "single", EXAMPLE = null, RUN = 0;
 
 // ---------------------------------------------------------------- запуск
 async function init() {
@@ -16,50 +23,57 @@ async function init() {
     const r = await fetch("/api/meta");
     if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
     META = await r.json();
-  } catch (e) { showErrors([`сервис недоступен: ${e.message}`]); return; }
+  } catch (e) { showErrors([`сервис недоступен (${e.message})`]); return; }
 
   for (const c of CAT) {
-    document.querySelector(`select[name=${c}]`).innerHTML =
-      META.categories[c].map(o => `<option value="${o.value}">${o.label}</option>`).join("");
+    field(c).innerHTML = META.categories[c].map(o => `<option value="${o.value}">${o.label}</option>`).join("");
   }
-  for (const [k, r] of Object.entries(META.ranges)) {
-    const inp = document.querySelector(`input[name=${k}]`);
-    inp.min = r.min; inp.max = r.max; inp.placeholder = `${r.min}–${r.max}`;
-  }
-  $("#model").innerHTML = META.models.map(m =>
-    `<option value="${m.key}">${m.name}${m.test ? ` · D² ${fmt(m.test.d2 * 100, 1)} %` : ""}</option>`).join("");
-  $("#model").value = "cann";
-  $("#model").addEventListener("change", () => $("#form").requestSubmit());
-  $("#example").addEventListener("change", () => {
-    const i = $("#example").value;
-    if (i === "") return;
-    EXAMPLE = cases()[i]; fill(EXAMPLE.policy); $("#form").requestSubmit();
-  });
-  $("#form").addEventListener("input", ev => {
-    if (ev.target.closest(".fields")) { EXAMPLE = null; $("#example").value = ""; }
-  });
-  document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => setMode(t.dataset.mode, 0)));
+  for (const [k, r] of Object.entries(META.ranges)) Object.assign(field(k), { min: r.min, max: r.max, placeholder: `${r.min}–${r.max}` });
 
-  const q = new URLSearchParams(location.search);   // ?tab=compare&case=2, ?case=4&model=glm
-  if (META.models.some(m => m.key === q.get("model"))) $("#model").value = q.get("model");
-  setMode(q.get("tab") === "compare" ? "compare" : "single", Number(q.get("case") || 1) - 1);
+  $("#examples").innerHTML = META.examples.map((e, i) =>
+    `<button type="button" class="chip" data-i="${i}" title="${e.hint}">${e.title}</button>`).join("");
+  $("#examples").addEventListener("click", ev => {
+    const b = ev.target.closest(".chip");
+    if (b) { useExample(Number(b.dataset.i)); calculate(); }
+  });
+  $("#form").addEventListener("input", () => { EXAMPLE = null; markExample(); bmHint(); });
+  $("#form").addEventListener("submit", ev => { ev.preventDefault(); calculate(); });
+  document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => { setMode(t.dataset.mode); calculate(); }));
+
+  const q = new URLSearchParams(location.search);          // ?tab=compare&case=4
+  setMode(q.get("tab") === "compare" ? "compare" : "single");
+  useExample(Math.min(Math.max(Number(q.get("case")) || 1, 1), META.examples.length) - 1);
+  calculate();
 }
 
-function setMode(mode, i) {
+const field = name => document.querySelector(`#form [name=${name}]`);
+
+function setMode(mode) {
   MODE = mode;
-  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.mode === mode));
-  $("#model-pick").hidden = mode === "compare";
-  $("#single").hidden = true; $("#compare").hidden = true;
-  $("#example").innerHTML = `<option value="">— свой полис —</option>` +
-    cases().map((e, k) => `<option value="${k}">${e.title} — ${e.hint}</option>`).join("");
-  EXAMPLE = cases()[i] || cases()[0];
-  $("#example").value = cases().indexOf(EXAMPLE);
-  fill(EXAMPLE.policy);
-  $("#form").requestSubmit();
+  document.querySelectorAll(".tab").forEach(t => {
+    t.classList.toggle("active", t.dataset.mode === mode);
+    t.setAttribute("aria-pressed", t.dataset.mode === mode);
+  });
+  [$("#title").textContent, $("#subtitle").textContent] = TEXT[mode];
+  $("#submit").textContent = mode === "single" ? "Рассчитать риск" : "Сравнить модели";
+  hideResults();
 }
 
-function fill(p) {
-  for (const [k, v] of Object.entries(p)) { const el = document.querySelector(`#form [name=${k}]`); if (el) el.value = v; }
+function hideResults() { $("#single").hidden = true; $("#compare").hidden = true; }
+
+function useExample(i) {
+  EXAMPLE = META.examples[i];
+  for (const [k, v] of Object.entries(EXAMPLE.policy)) field(k).value = v;
+  markExample(); bmHint();
+}
+
+function markExample() {
+  document.querySelectorAll(".chip").forEach(c => c.classList.toggle("active", META.examples[c.dataset.i] === EXAMPLE));
+}
+
+function bmHint() {
+  const v = Number(field("BonusMalus").value);
+  $("#bm-hint").textContent = !v ? "" : v === 100 ? "новичок" : v > 100 ? "были аварии" : v === 50 ? "лучший" : "скидка";
 }
 
 // ---------------------------------------------------------------- проверка ввода (сервер проверяет ещё раз)
@@ -67,135 +81,172 @@ function readForm() {
   const policy = {}, errors = [];
   document.querySelectorAll("#form .bad").forEach(x => x.classList.remove("bad"));
   for (const k of NUM) {
-    const el = document.querySelector(`#form [name=${k}]`), raw = el.value.trim(), r = META.ranges[k];
-    if (raw === "") { errors.push(`${r.name}: поле не заполнено`); el.classList.add("bad"); continue; }
-    const v = Number(raw.replace(",", "."));
-    if (!Number.isFinite(v)) { errors.push(`${r.name}: нужно число`); el.classList.add("bad"); continue; }
-    if (v < r.min || v > r.max) { errors.push(`${r.name}: допустимо от ${r.min} до ${r.max}`); el.classList.add("bad"); }
+    const el = field(k), raw = el.value.trim(), r = META.ranges[k], v = Number(raw.replace(",", "."));
+    const err = raw === "" || !Number.isFinite(v) ? "введите число" : v < r.min || v > r.max ? `допустимо от ${r.min} до ${r.max}` : "";
+    if (err) { errors.push(`${r.name}: ${err}`); el.classList.add("bad"); }
     policy[k] = v;
   }
-  for (const k of CAT) policy[k] = document.querySelector(`#form [name=${k}]`).value;
+  for (const k of CAT) policy[k] = field(k).value;
   return { policy, errors };
 }
 
 function showErrors(list) {
   $("#errors").hidden = !list.length;
-  $("#errors").innerHTML = list.length ? `<b>Проверьте данные:</b><ul>${list.map(e => `<li>${e}</li>`).join("")}</ul>` : "";
+  $("#errors").textContent = list.map(cap).join(". ");
 }
 
-$("#form").addEventListener("submit", async ev => {
-  ev.preventDefault();
+async function calculate() {
   if (!META) return;
   const { policy, errors } = readForm();
   showErrors(errors);
-  if (errors.length) return;
+  if (errors.length) { hideResults(); return; }
+  const run = ++RUN, mode = MODE;                          // ответ на устаревший запрос не показываем
   const call = async model => {
     const r = await fetch(`/predict?model=${model}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(policy) });
     const data = await r.json();
     if (!r.ok) throw Object.assign(new Error(), { errors: data.errors || [data.detail || "ошибка сервера"] });
-    return data;
+    return data.result;
   };
   $("#submit").disabled = true;
   try {
-    if (MODE === "compare") {
-      const [glm, cann] = await Promise.all([call("glm"), call("cann")]);
-      renderCompare(glm.result, cann.result);
-    } else {
-      renderSingle((await call($("#model").value)).result, $("#model").value);
-    }
+    const keys = mode === "single" ? ["cann"] : META.models.map(m => m.key);
+    const res = await Promise.all(keys.map(call));
+    if (run !== RUN) return;
+    if (mode === "single") renderSingle(res[0]);
+    else renderCompare(Object.fromEntries(keys.map((k, i) => [k, res[i]])));
   } catch (e) {
-    showErrors(e.errors || ["сервис не отвечает: " + e.message]);
-  } finally { $("#submit").disabled = false; }
-});
+    if (run === RUN) { hideResults(); showErrors(e.errors || [`сервис не отвечает (${e.message})`]); }
+  } finally { if (run === RUN) $("#submit").disabled = false; }
+}
+
+// ---------------------------------------------------------------- шкалы
+// Шкала риска: четыре равные зоны, границы — ×0,9, ×1,5 и ×3 к средней частоте (как risk_band на сервере)
+function riskPosition(rel) {
+  const edges = [0, 0.9, 1.5, 3, 9];
+  const i = Math.min(edges.findIndex((e, k) => k && rel < e) - 1 + (rel >= 9 ? 5 : 0), 3);
+  return Math.min(Math.max((i + (rel - edges[i]) / (edges[i + 1] - edges[i])) * 25, 2), 98);
+}
+
+const riskTrack = r => `<div class="track zones">${LEVELS.map(l => `<i class="${l === r.risk.level ? "on" : ""}"></i>`).join("")}
+  <span class="dot" style="left:${riskPosition(r.risk.vs_portfolio)}%"></span></div>`;
+
+const freqMax = list => { const m = Math.max(...list); return m <= 0.48 ? 0.5 : m <= 0.96 ? 1 : Math.ceil(m * 1.1); };
+
+const freqTrack = (r, max) => `<div class="track"><span class="fill" style="width:${r.frequency / max * 100}%"></span>
+  <span class="avg" style="left:${r.risk.portfolio_frequency / max * 100}%" title="средняя частота"></span></div>`;
+
+function versusAverage(k) {
+  return k >= 1.1 ? `в ${fmt(k, 1)} раза выше среднего` : k < 0.9 ? `в ${fmt(1 / k, 1)} раза ниже среднего` : "около среднего";
+}
+
+function everyYears(f) {
+  const y = 1 / f;
+  if (y < 1) return "чаще одной аварии в год";
+  if (y < 5) return `примерно одна за ${fmt(y, 1)} года`;
+  const n = Math.round(y);
+  return `примерно одна за ${n} ${plural(n, "год", "года", "лет")}`;
+}
 
 // ---------------------------------------------------------------- вкладка «Оценка полиса»
-const cap1 = t => t.charAt(0).toUpperCase() + t.slice(1);
-const badge = lvl => `<span class="badge lvl-${lvl}">${cap1(lvl)} риск</span>`;
-
-function renderSingle(r, model) {
+function renderSingle(r) {
   $("#single").hidden = false;
-  $("#single").className = `card lvl-${r.risk.level}`;
-  $("#level").textContent = cap1(r.risk.level);
-  $("#score").textContent = r.risk.score;
-  $("#ring").style.setProperty("--p", r.risk.score);
-  const k = r.risk.vs_portfolio;
-  $("#freq").textContent = `${fmt(r.frequency)} аварии в год — ` +
-    (k >= 1.1 ? `в ${fmt(k, 1)} раза выше среднего` : k < 0.9 ? `в ${fmt(1 / k, 1)} раза ниже среднего` : "примерно как в среднем");
-  $("#rank").textContent = `выше, чем у ${r.risk.score} % полисов портфеля`;
-  $("#premium").textContent = money(r.premium.estimate);
+  const max = freqMax([r.frequency]), avg = r.risk.portfolio_frequency;
+  $("#meters").className = `panel meters lvl-${r.risk.level}`;
+  $("#meters").innerHTML = `
+    <div>
+      <div class="m-head"><div><div class="m-name">Аварий в год</div><div class="m-value">${fmt(r.frequency)}</div></div>
+        <div class="m-side">${everyYears(r.frequency)}</div></div>
+      ${freqTrack(r, max)}
+      <div class="scale"><span>0</span><span style="left:${Math.max(avg / max * 100, 9)}%">среднее ${fmt(avg)}</span><span class="end">${fmt(max, 1)}</span></div>
+    </div>
+    <div>
+      <div class="m-head"><div><div class="m-name">Уровень риска</div><div class="m-value level">${cap(r.risk.level)}</div></div>
+        <div class="m-side"><b>${versusAverage(r.risk.vs_portfolio)}</b><br>выше, чем у ${r.risk.score} % полисов</div></div>
+      ${riskTrack(r)}
+      <div class="scale four">${LEVELS.map(l => `<span class="${l === r.risk.level ? "on" : ""}">${l}</span>`).join("")}</div>
+    </div>`;
 
-  const top = r.factors.filter(f => f.ratio >= 1.1 || f.ratio <= 1 / 1.1).slice(0, 3);
-  $("#reasons").innerHTML = top.map(f => {
-    const up = f.ratio > 1;
-    const cls = up ? "up" : "down";
-    return `<div class="r"><span class="ico ${cls}">${up ? "↑" : "↓"}</span>
-      <div class="txt">${f.name}: ${f.value}<small>${f.note ? cap1(f.note) + " · " : ""}${up ? "повышает" : "снижает"} риск</small></div>
-      <span class="chip ${cls}">×${times(f.ratio)}</span></div>`;
-  }).join("") || `<div class="r"><span class="ico down">=</span><div class="txt">Все признаки как у обычного полиса<small>45 лет, BM 50</small></div><span></span></div>`;
+  $("#price").innerHTML = `<div class="m-name">Ожидаемые выплаты по полису</div>
+    <div class="sum">${money(r.premium.estimate)} <small>в год</small></div>
+    <div class="month">≈ ${money(r.premium.estimate / 12)} в месяц</div>
+    <p>Столько компания в среднем заплатит за аварии этого водителя. Цена полиса для клиента будет выше: в неё входят ещё расходы и прибыль компании.</p>`;
 
-  $("#chain").hidden = model !== "cann";
-  if (r.cann) $("#chain").innerHTML = `Как считала CANN: формула <b>${fmt(r.cann.formula)}</b> × поправка сети <b>×${times(r.cann.correction)}</b> = <b>${fmt(r.frequency)}</b> аварии в год`;
-
-  const fact = EXAMPLE && EXAMPLE.fact;
-  $("#fact").hidden = !fact;
-  if (fact) {
-    const mu = r.frequency * fact.exposure;
-    $("#fact").innerHTML = `<b>Реальный полис из тестовой выборки:</b> за ${fmt(fact.exposure, 2)} года было
-      ${fact.claims} ${plural(fact.claims, "авария", "аварии", "аварий")}, модель ждала ${fmt(mu, 2)}.
-      Модель оценивает средний риск похожих водителей, а такая серия аварий — случайность.`;
+  const notes = [], fact = EXAMPLE && EXAMPLE.fact;
+  if (fact) notes.push(`<b>Это реальный полис из тестовой выборки.</b> За ${fmt(fact.exposure)} года у водителя было ${crashes(fact.claims)},
+    а модель ждала ${fmt(r.frequency * fact.exposure)}. Модель оценивает средний риск похожих водителей и не может предсказать такую серию у одного человека.`);
+  if (r.reliability && r.reliability.level === "низкая") {
+    notes.push(`<b>Похожих полисов в данных мало</b> (${r.reliability.segment}). Такой полис лучше проверить вручную.`);
   }
-  const low = r.reliability && r.reliability.level === "низкая";
-  $("#warning").hidden = !low;
-  if (low) $("#warning").textContent = `Похожих полисов в данных мало (${r.reliability.segment}) — прогноз проверить вручную.`;
+  $("#notes").innerHTML = notes.map(n => `<div class="note">${n}</div>`).join("");
+  renderChain(r);
+  renderFactors(r);
 }
 
-// ---------------------------------------------------------------- вкладка «Формула vs CANN»
-function side(r, name, d2) {
-  return `<div class="name">${name}<small>точность D² ${fmt(d2 * 100, 1)} %</small></div>
-    <div class="big">${fmt(r.frequency)}</div><div class="muted">аварии в год</div>
-    <div class="row">${badge(r.risk.level)}<span>премия <b>${money(r.premium.estimate)}</b></span></div>`;
+function renderChain(r) {
+  const c = r.cann.correction, d = r.cann.driver;
+  const reason = d ? ` Главная причина — ${low(d.name)}: ${d.value}${d.note ? ` (${d.note})` : ""}.` : "";
+  const say = c >= 1.1 ? `Нейросеть считает, что формула занижает риск, и подняла его в ${times(c)} раза.${reason}`
+    : c <= 1 / 1.1 ? `Нейросеть считает, что формула завышает риск, и снизила его в ${times(1 / c)} раза.${reason}`
+    : "Нейросеть почти согласна с формулой: для такого полиса она работает хорошо.";
+  $("#chain").innerHTML = `<div class="chain">
+      <div class="step"><span>Тарифная формула</span><b>${fmt(r.cann.formula, 3)}</b></div><div class="op">×</div>
+      <div class="step net"><span>Поправка нейросети</span><b>${times(c)}</b></div><div class="op">=</div>
+      <div class="step"><span>Аварий в год</span><b>${fmt(r.frequency, 3)}</b></div>
+    </div><p class="say">${say}</p>`;
 }
 
-const bar = (cls, name, v, max) =>
-  `<div class="check ${cls}"><span>${name}</span><div class="bar"><i style="width:${v / max * 100}%"></i></div><span class="v">${fmt(v, 0)}</span></div>`;
+const strong = (r, n) => r.factors.filter(f => f.ratio >= 1.1 || f.ratio <= 1 / 1.1).slice(0, n);
+const effect = f => f.ratio > 1 ? `выше в ${times(f.ratio)} раза` : `ниже в ${times(1 / f.ratio)} раза`;
 
-function renderCompare(g, c) {
+function renderFactors(r) {
+  const top = strong(r, 4), max = Math.max(Math.log(3), ...top.map(f => Math.abs(Math.log(f.ratio))));
+  const t = META.typical_policy;
+  $("#factors").innerHTML = `<div class="f-head"><h3>Что повлияло, по оценке нейросети</h3>
+      <span>по сравнению с типичным водителем: ${t.DrivAge} лет, бонус-малус ${t.BonusMalus}</span></div>` +
+    (top.map(f => `<div class="factor ${f.ratio > 1 ? "up" : "down"}">
+      <div class="n">${f.name}: ${f.value}${f.note ? `<small>${cap(f.note)}</small>` : ""}</div>
+      <div class="bar"><i style="width:${Math.abs(Math.log(f.ratio)) / max * 100}%"></i></div>
+      <div class="t">риск ${effect(f)}</div></div>`).join("")
+      || `<div class="factor"><div class="n">Полис почти не отличается от типичного</div></div>`);
+}
+
+// ---------------------------------------------------------------- вкладка «Сравнение моделей»
+const ICON = { up: "M8 13V3M3.5 7.5L8 3l4.5 4.5", down: "M8 3v10M3.5 8.5L8 13l4.5-4.5", eq: "M3 6h10M3 10h10" };
+const li = (cls, text, x = "") => `<li class="${cls}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="${ICON[cls]}"/></svg><span>${text}</span><em>${x}</em></li>`;
+
+function plan(m, r, max) {
+  const top = strong(r, 3), ours = m.key === "cann";
+  return `<article class="plan lvl-${r.risk.level} ${ours ? "ours" : ""}">
+    <h2>${m.name}${ours ? `<span class="ours-tag">Наша</span>` : ""}</h2>
+    <p class="about">${m.about}</p>
+    <div><div class="num">${fmt(r.frequency)}<small>аварий в год</small></div>${freqTrack(r, max)}</div>
+    <div class="risk"><div><span>Риск</span><b>${r.risk.level}</b></div>${riskTrack(r)}</div>
+    <ul>${top.map(f => li(f.ratio > 1 ? "up" : "down", `${f.name}: ${f.value}`, `×${times(f.ratio)}`)).join("") || li("eq", "Полис почти как типичный")}</ul>
+    <dl class="meta"><dt>Выплаты в год</dt><dd>${money(r.premium.estimate)}</dd>
+      <dt title="Доля отклонений, которую модель объясняет лучше простого среднего (D²)">Точность на тесте, D²</dt><dd>${fmt(m.test.d2 * 100, 1)} %</dd></dl>
+  </article>`;
+}
+
+function renderCompare(res) {
   $("#compare").hidden = false;
-  const t = META.evidence.test_metrics;
-  $("#side-glm").innerHTML = side(g, "Тарифная формула", t.glm.d2);
-  $("#side-cann").innerHTML = side(c, "CANN — наша модель", t.cann.d2);
-  const k = c.frequency / g.frequency;
-  $("#why-head").textContent = k >= 1.15 ? `CANN выше формулы в ${times(k)} раза`
-    : k <= 0.87 ? `CANN ниже формулы в ${times(1 / k)} раза` : "Модели согласны";
-  $("#why").textContent = EXAMPLE ? EXAMPLE.why : "Свой полис: сравните причины на вкладке «Оценка полиса».";
+  const max = freqMax(Object.values(res).map(r => r.frequency));
+  $("#plans").innerHTML = META.models.map(m => plan(m, res[m.key], max)).join("");
 
-  const rel = c.reliability;
-  if (rel && rel.expected_glm != null && rel.claims >= 5) {
-    const max = Math.max(rel.claims, rel.expected_glm, rel.expected_cann);
-    $("#check").innerHTML = `<div class="checkbox"><p><b>Проверка по факту:</b> у похожих водителей в тестовой выборке
-      (${rel.segment}) было ${rel.claims} ${plural(rel.claims, "авария", "аварии", "аварий")}. Сколько ждали модели:</p>`
-      + bar("fact", "факт", rel.claims, max) + bar("glm", "формула", rel.expected_glm, max) + bar("cann", "CANN", rel.expected_cann, max) + "</div>";
-  } else {
-    $("#check").innerHTML = `<p class="line muted">Похожих полисов в тестовой выборке слишком мало — проверить по факту нельзя.</p>`;
-  }
-  renderGroups();
-}
-
-function renderGroups() {
-  const ev = META.evidence;
-  if (!ev || !ev.groups) return;
-  const pick = ["Все полисы test", "Сеть подняла формулу в 1,5–2,5 раза", "Сеть снизила формулу (поправка < ×0,7)", "Водители 71+, BM 51–70"];
-  const rows = ev.groups.filter(x => pick.includes(x.name));
-  $("#groups").innerHTML = `<tr><th>Группа полисов</th><th>Было аварий</th><th>Ждала формула</th><th>Ждала CANN</th></tr>` +
-    rows.map(x => {
-      const best = Math.abs(x.cann - x.claims) < Math.abs(x.glm - x.claims) ? "cann" : "glm";
-      return `<tr><td>${x.name.replace(" test", "")}</td><td>${x.claims}</td>
-        <td class="${best === "glm" ? "best" : ""}">${x.glm}</td><td class="${best === "cann" ? "best" : ""}">${x.cann}</td></tr>`;
-    }).join("");
-  const t = ev.test_metrics, b = ev.bootstrap_vs_glm;
-  $("#overall").textContent = `Точность (D²): формула ${fmt(t.glm.d2 * 100, 1)} %, CANN ${fmt(t.cann.d2 * 100, 1)} %.`
-    + (b ? ` CANN точнее в ${fmt(b.share_cann_better * 100, 0)} % из 1000 bootstrap-перевыборок.` : "");
+  const k = res.cann.frequency / res.glm.frequency, d = res.cann.cann.driver;
+  const head = k >= 1.15 ? `CANN оценила риск в ${times(k)} раза выше формулы`
+    : k <= 0.87 ? `CANN оценила риск в ${times(1 / k)} раза ниже формулы` : "CANN и формула почти согласны";
+  const why = EXAMPLE ? EXAMPLE.why : d && (k >= 1.15 || k <= 0.87) ? `Больше всего на поправку повлиял признак «${low(d.name)}»: ${d.value}${d.note ? ` (${d.note})` : ""}.`
+    : "Для этого полиса формула работает хорошо, поправка нейросети небольшая.";
+  const rel = res.cann.reliability;
+  const fact = rel && rel.claims >= 5 && rel.expected_glm != null
+    ? `<div class="fact"><b>Проверка по факту.</b> Сколько аварий было у похожих водителей из тестовой выборки (${rel.segment}) и сколько ждали модели:
+        <dl><div class="real"><dt>Было на самом деле</dt><dd>${rel.claims}</dd></div>
+        <div><dt>Ждала формула</dt><dd>${fmt(rel.expected_glm, 0)}</dd></div>
+        <div><dt>Ждал CatBoost</dt><dd>${fmt(rel.expected_catboost, 0)}</dd></div>
+        <div><dt>Ждала CANN</dt><dd>${fmt(rel.expected_cann, 0)}</dd></div></dl></div>`
+    : `<div class="fact">Похожих водителей в тестовой выборке слишком мало, проверить по факту нельзя.</div>`;
+  $("#verdict").innerHTML = `<h2>${head}</h2><p>${why}</p>${fact}`;
 }
 
 init();
