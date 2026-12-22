@@ -13,7 +13,7 @@ const CAT = ["Area", "VehBrand", "VehGas", "Region"];
 const LEVELS = ["низкий", "средний", "повышенный", "высокий"];
 const TEXT = {
   single: ["Оценка полиса", "Введите данные: модель рассчитает, как часто ждать аварий и сколько компания выплатит."],
-  compare: ["Сравнение моделей", "Один и тот же полис оценивают четыре модели, от простой тарифной формулы до нашей."],
+  compare: ["Сравнение моделей", "Один и тот же полис оценивают четыре модели: GLM, MLP, CatBoost и CANN."],
 };
 let META = null, MODE = "single", EXAMPLE = null, RUN = 0;
 
@@ -203,7 +203,7 @@ function renderFactors(r) {
   const top = strong(r, 4), max = Math.max(Math.log(3), ...top.map(f => Math.abs(Math.log(f.ratio))));
   const t = META.typical_policy;
   $("#factors").innerHTML = `<div class="f-head"><h3>Что повлияло, по оценке нейросети</h3>
-      <span>по сравнению с типичным водителем: ${t.DrivAge} лет, бонус-малус ${t.BonusMalus}</span></div>` +
+      <span>меняем по одному признаку на типичный: ${t.DrivAge} лет, бонус-малус ${t.BonusMalus}</span></div>` +
     (top.map(f => `<div class="factor ${f.ratio > 1 ? "up" : "down"}">
       <div class="n">${f.name}: ${f.value}${f.note ? `<small>${cap(f.note)}</small>` : ""}</div>
       <div class="bar"><i style="width:${Math.abs(Math.log(f.ratio)) / max * 100}%"></i></div>
@@ -212,19 +212,32 @@ function renderFactors(r) {
 }
 
 // ---------------------------------------------------------------- вкладка «Сравнение моделей»
-const ICON = { up: "M8 13V3M3.5 7.5L8 3l4.5 4.5", down: "M8 3v10M3.5 8.5L8 13l4.5-4.5", eq: "M3 6h10M3 10h10" };
-const li = (cls, text, x = "") => `<li class="${cls}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="${ICON[cls]}"/></svg><span>${text}</span><em>${x}</em></li>`;
+// Причины показываем только там, где их раскрывает сама модель: у формулы — коэффициенты признаков,
+// у CANN — разложение «формула × поправка». MLP и CatBoost выдают одно число.
+function explanation(key, r) {
+  const row = (name, v) => `<li><span>${name}</span><b>${v}</b></li>`;
+  if (key === "glm") {
+    return `<h3>Коэффициенты к типичному полису</h3><ul>${strong(r, 3).map(f => row(`${f.name}: ${f.value}`, `×${times(f.ratio)}`)).join("")
+      || row("Все признаки близки к типичным", "×1")}</ul>`;
+  }
+  if (key === "cann") {
+    return `<h3>Из чего сложился ответ</h3><ul>${row("Тарифная формула", fmt(r.cann.formula, 3))}
+      ${row("Поправка нейросети", `×${times(r.cann.correction)}`)}</ul>`;
+  }
+  return `<h3>Объяснение</h3><p class="none">Нет: модель выдаёт только итоговое число.</p>`;
+}
 
 function plan(m, r, max) {
-  const top = strong(r, 3), ours = m.key === "cann";
+  const ours = m.key === "cann";
+  const specs = [...m.specs, ["D² на тесте", `${fmt(m.test.d2 * 100, 1)} %`], ["Gini на тесте", fmt(m.test.gini, 3)]];
   return `<article class="plan lvl-${r.risk.level} ${ours ? "ours" : ""}">
-    <h2>${m.name}${ours ? `<span class="ours-tag">Наша</span>` : ""}</h2>
+    <h2>${m.name}${ours ? `<span class="ours-tag">Итоговая</span>` : ""}<small>${m.kind}</small></h2>
     <p class="about">${m.about}</p>
     <div><div class="num">${fmt(r.frequency)}<small>аварий в год</small></div>${freqTrack(r, max)}</div>
-    <div class="risk"><div><span>Риск</span><b>${r.risk.level}</b></div>${riskTrack(r)}</div>
-    <ul>${top.map(f => li(f.ratio > 1 ? "up" : "down", `${f.name}: ${f.value}`, `×${times(f.ratio)}`)).join("") || li("eq", "Полис почти как типичный")}</ul>
-    <dl class="meta"><dt>Выплаты в год</dt><dd>${money(r.premium.estimate)}</dd>
-      <dt title="Доля отклонений, которую модель объясняет лучше простого среднего (D²)">Точность на тесте, D²</dt><dd>${fmt(m.test.d2 * 100, 1)} %</dd></dl>
+    <div class="risk"><div><span>Риск</span><b>${r.risk.level}</b></div>${riskTrack(r)}
+      <div class="pay"><span>Выплаты в год</span><span>${money(r.premium.estimate)}</span></div></div>
+    <div class="explain">${explanation(m.key, r)}</div>
+    <dl class="specs">${specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
   </article>`;
 }
 

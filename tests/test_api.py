@@ -105,7 +105,7 @@ def test_web_page_and_meta(client):
 def test_compare_tab_data(client):
     """Вкладка «Сравнение моделей»: описания, метрики четырёх моделей и проверка по факту на test."""
     meta = client.get("/api/meta").json()
-    assert all(m["about"] and m["test"]["d2"] > 0 for m in meta["models"])
+    assert all(m["about"] and m["specs"] and m["test"]["d2"] > 0 for m in meta["models"])
     assert all(e["why"] for e in meta["examples"])
     d2 = {m["key"]: m["test"]["d2"] for m in meta["models"]}
     assert d2["cann"] > d2["mlp"] > d2["glm"]
