@@ -183,9 +183,14 @@ function renderSingle(r) {
   renderFactors(r);
 }
 
+// «9 лет без аварий» рядом с «риск выше» непонятно без точки отсчёта: сравниваем с лучшим бонус-малусом 50
+const noteFor = (f, up) => up && f.feature === "BonusMalus" && /без аварий$/.test(f.note || "")
+  ? `${f.note}, до лучшего значения 50 нужно 13` : f.note;
+
 function renderChain(r) {
   const c = r.cann.correction, d = r.cann.driver;
-  const reason = d ? ` Главная причина — ${low(d.name)}: ${d.value}${d.note ? ` (${d.note})` : ""}.` : "";
+  const note = d && noteFor(d, c > 1);
+  const reason = d ? ` Главная причина — ${low(d.name)}: ${d.value}${note ? ` (${note})` : ""}.` : "";
   const say = c >= 1.1 ? `Нейросеть считает, что формула занижает риск, и подняла его в ${times(c)} раза.${reason}`
     : c <= 1 / 1.1 ? `Нейросеть считает, что формула завышает риск, и снизила его в ${times(1 / c)} раза.${reason}`
     : "Нейросеть почти согласна с формулой: для такого полиса она работает хорошо.";
@@ -205,7 +210,7 @@ function renderFactors(r) {
   $("#factors").innerHTML = `<div class="f-head"><h3>Что повлияло, по оценке нейросети</h3>
       <span>меняем по одному признаку на типичный: ${t.DrivAge} лет, бонус-малус ${t.BonusMalus}</span></div>` +
     (top.map(f => `<div class="factor ${f.ratio > 1 ? "up" : "down"}">
-      <div class="n">${f.name}: ${f.value}${f.note ? `<small>${cap(f.note)}</small>` : ""}</div>
+      <div class="n">${f.name}: ${f.value}${f.note ? `<small>${cap(noteFor(f, f.ratio > 1))}</small>` : ""}</div>
       <div class="bar"><i style="width:${Math.abs(Math.log(f.ratio)) / max * 100}%"></i></div>
       <div class="t">риск ${effect(f)}</div></div>`).join("")
       || `<div class="factor"><div class="n">Полис почти не отличается от типичного</div></div>`);
@@ -249,7 +254,7 @@ function renderCompare(res) {
   const k = res.cann.frequency / res.glm.frequency, d = res.cann.cann.driver;
   const head = k >= 1.15 ? `CANN оценила риск в ${times(k)} раза выше формулы`
     : k <= 0.87 ? `CANN оценила риск в ${times(1 / k)} раза ниже формулы` : "CANN и формула почти согласны";
-  const why = EXAMPLE ? EXAMPLE.why : d && (k >= 1.15 || k <= 0.87) ? `Больше всего на поправку повлиял признак «${low(d.name)}»: ${d.value}${d.note ? ` (${d.note})` : ""}.`
+  const why = EXAMPLE ? EXAMPLE.why : d && (k >= 1.15 || k <= 0.87) ? `Больше всего на поправку повлиял признак «${low(d.name)}»: ${d.value}${d.note ? ` (${noteFor(d, k > 1)})` : ""}.`
     : "Для этого полиса формула работает хорошо, поправка нейросети небольшая.";
   const rel = res.cann.reliability;
   const fact = rel && rel.claims >= 5 && rel.expected_glm != null
