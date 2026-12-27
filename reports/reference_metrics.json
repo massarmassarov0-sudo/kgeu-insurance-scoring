@@ -1,0 +1,32 @@
+{
+  "test: E1_glm_poisson": {
+    "poisson_deviance": 0.23971777259621238,
+    "d2": 0.0441492454736615,
+    "gini": 0.28334574404118074
+  },
+  "test: CB_catboost": {
+    "poisson_deviance": 0.23508371544899384,
+    "d2": 0.06262708703173459,
+    "gini": 0.32795442147471243
+  },
+  "test: CANN_final": {
+    "poisson_deviance": 0.23483451987299112,
+    "d2": 0.06362072958383713,
+    "gini": 0.32886750634311124
+  },
+  "validation: E5_cann_ple, seed 42": {
+    "poisson_deviance": 0.23653812138978217,
+    "d2": 0.061161121052103695,
+    "gini": 0.3196530552588247
+  },
+  "validation: E5_cann_ple, seed 43": {
+    "poisson_deviance": 0.23670445399315093,
+    "d2": 0.06050093353576724,
+    "gini": 0.3190734927654171
+  },
+  "validation: E5_cann_ple, seed 44": {
+    "poisson_deviance": 0.23658720131615366,
+    "d2": 0.06096631886638115,
+    "gini": 0.31994955273886205
+  }
+}

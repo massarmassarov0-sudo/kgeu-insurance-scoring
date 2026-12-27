@@ -8,7 +8,8 @@
 чистую страховую премию с диапазоном и объяснением факторов риска.
 
 **Данные.** freMTPL2 (French Motor Third-Party Liability), 678 013 полисов, CC0 —
-подробно в [data/README.md](data/README.md).
+[OpenML 41214](https://www.openml.org/d/41214) и
+[41215](https://www.openml.org/d/41215). Подробно — в [data/README.md](data/README.md).
 
 **Модели.** Лестница сложности: константная частота → тарифная формула (GLM Пуассона) →
 MLP с эмбеддингами → CANN (GLM + нейросетевая поправка) → CANN с PLE-кодированием чисел (итог); CatBoost — для сравнения.
@@ -17,18 +18,6 @@ MLP с эмбеддингами → CANN (GLM + нейросетевая поп�
 - Автор: Массаров Айнур, группа ПМ-2-23
 - Руководитель: доц. Абдуллин А. И., кафедра цифровых систем и моделей, КГЭУ
 - Версия: 0.1.0
-
-## Состояние работы
-
-| Этап | Статус |
-|---|---|
-| 1. Данные, очистка, разбиение, EDA | готово |
-| 2. Baseline: константа, GLM Пуассона, CatBoost, GLM тяжести | готово |
-| 3. Нейросети: MLP, CANN, эксперименты, ансамбль; E5 — PLE, уровень CatBoost | готово |
-| 4. Оценка на тесте, анализ ошибок, SHAP, fairness | готово |
-| 5. Экспорт в ONNX, эквивалентность, latency | готово |
-| 6. Web-приложение (FastAPI + ONNX Runtime), Docker, тесты | готово |
-| 7. Экономическая часть: CAPEX, OPEX, TCO, себестоимость, чувствительность | готово |
 
 ## Установка
 
@@ -42,12 +31,26 @@ pip install -r requirements.txt
 
 ## Воспроизведение
 
+Одной командой — скачать данные, обучить итоговую модель, проверить её на test, выгрузить в ONNX и сверить числа с отчётом:
+
+```bash
+pip install -r requirements-lock.txt     # версии библиотек, на которых получены результаты
+python -m src.reproduce                  # все 18 конфигураций: --full; только сверка чисел: --check
+```
+
+Seed, разбиение данных и настройки зафиксированы. На одном компьютере повторное обучение даёт те же числа:
+сеть с seed 42 обучалась дважды (Optuna, 15.12.2026, и основной прогон, 19.12.2026), девиация на validation совпала
+полностью — 0,23653812138978217. На другой видеокарте возможны небольшие отличия, допуск указан в `src/reproduce.py`.
+
+По шагам:
+
 ```bash
 python -m src.data --config configs/data.yaml   # загрузка, очистка, разбиение
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb   # EDA
 python -m src.baseline --config configs/baseline.yaml   # baseline-модели (или notebooks/02_baseline.ipynb)
 python -m src.train --config configs/train.yaml         # нейросети, 18 конфигураций × 3 seed (или notebooks/03_experiments.ipynb)
 python -m src.train --only E5_cann_dropout02 E5_cann_ple16 E5_cann_ple32_optuna1 E5_mlp_ple E5_cann_ple   # только E5
+python -m src.tune --round 1                            # подбор параметров в Optuna, 40 вариантов (круг 2: --round 2)
 python -m src.evaluate --config configs/evaluate.yaml   # итоговая оценка на test (или notebooks/04_evaluation.ipynb)
 python -m src.export_onnx --config configs/export.yaml  # экспорт в ONNX, эквивалентность, latency (или notebooks/05_onnx.ipynb)
 python -m src.app                                     # демонстрация в терминале: полисы test → прогноз → факт, сравнение по группам
@@ -147,15 +150,19 @@ curl -X POST "http://localhost:8000/predict?model=cann" -H "Content-Type: applic
 ## Структура
 
 ```
-configs/      конфигурации данных и экспериментов (YAML)
+configs/      настройки данных, обучения, оценки, экспорта и экономики (YAML)
 data/         описание данных; сами данные скачиваются скриптом
-notebooks/    01_eda, 02_baseline, 03_experiments, 04_evaluation, 05_onnx
-src/          data, model, train, evaluate, export_onnx, export_catboost, catboost_lite, inference, app, api
-models/       веса, ONNX-модель, model card
+notebooks/    01_eda, 02_baseline, 03_experiments, 04_evaluation, 05_onnx — с результатами запуска
+src/          код: данные, модели, обучение, оценка, экспорт в ONNX, приложение
+models/       model.onnx, веса, параметры предобработки, model card
 web/          интерфейс
-tests/        автотесты
-reports/      метрики, графики, отчёт, презентация
+tests/        автотесты (54)
+reports/      отчёт и презентация (PDF), economics.xlsx, таблицы (CSV) и графики
 ```
+
+Главное в `reports/`: `report.pdf` — отчёт, `presentation.pdf` — презентация, `economics.xlsx` — экономика,
+`test_metrics.csv` — метрики на test, `experiments_table.csv` — все эксперименты, `e5_search/` — протокол подбора
+параметров в Optuna, `reference_metrics.json` — эталон для `src.reproduce`.
 
 ## Ограничения
 

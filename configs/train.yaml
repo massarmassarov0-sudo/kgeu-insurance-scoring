@@ -9,7 +9,7 @@ models_dir: models
 reports_dir: reports
 device: auto            # auto | cpu | cuda
 seeds: [42, 43, 44]     # каждый эксперимент повторяется с тремя seed
-# Итоговая модель выбрана заранее (поиск E5 по validation, затем однократная проверка на test):
+# Итоговая модель выбрана заранее (поиск E5 по validation, затем проверка на test; до неё на test проверялась только CANN без PLE):
 # берётся ансамбль её трёх seed. Без этого ключа выбирается лучшая по средней девиации на validation.
 final_experiment: E5_cann_ple
 

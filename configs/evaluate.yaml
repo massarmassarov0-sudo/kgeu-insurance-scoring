@@ -1,4 +1,4 @@
-# Этап 4: итоговая оценка на test (используется один раз, модели уже зафиксированы).
+# Этап 4: итоговая оценка на test (модели уже зафиксированы; до итоговой на test проверялась только CANN без PLE).
 #   python -m src.evaluate --config configs/evaluate.yaml
 # Требует результатов этапов 2–3: models/preprocessor.json, glm_freq.json, glm_sev.json,
 # catboost_freq.cbm, model.pt, models/experiments/*.pt (для E2).

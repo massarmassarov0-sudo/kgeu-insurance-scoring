@@ -1,0 +1,13 @@
+# Версии библиотек, на которых получены результаты (Python 3.11.9, Windows 10, GTX 1650; reports/train_run.json).
+# Для обучения на видеокарте torch ставится отдельно, до этого файла:
+#   pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126
+-r requirements.txt
+numpy==2.4.6
+pandas==3.1.2
+scikit-learn==1.9.1
+statsmodels==0.15.0
+catboost==1.2.10
+torch==2.14.1
+onnx==1.23.2
+onnxruntime==1.32.0
+shap==0.51.0

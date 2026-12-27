@@ -1,4 +1,4 @@
-.PHONY: install data test api docker-up docker-down evaluate export app economics
+.PHONY: reproduce install data test api docker-up docker-down evaluate export app economics
 
 install:
 	python -m pip install -r requirements.txt
@@ -29,3 +29,6 @@ app:
 
 economics:
 	python -m src.economics
+
+reproduce:
+	python -m src.reproduce

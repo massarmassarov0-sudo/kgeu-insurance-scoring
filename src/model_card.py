@@ -23,25 +23,41 @@ def _csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(fh))
 
 
+def _hours(path: Path) -> float:
+    """Суммарное время обучения из протокола экспериментов, часов."""
+    return sum(float(r["fit_seconds"]) for r in _csv(path)) / 3600
+
+
+def _rub(x: float) -> str:
+    return f"{x:,.0f}".replace(",", " ") + " руб."
+
+
 def render(card: dict, reports_dir: Path) -> str:
-    m, eq, q = card["metrics"], card["equivalence"], card["quantization"]
-    L = [f"# Model card: {card['name']}", "",
-         f"Версия {card['version']} · дата сборки {card['created']} · автор: Массаров Айнур (ПМ-2-23, КГЭУ)", "",
-         "## Назначение", "", f"- **Задача:** {card['task']}.", f"- **Применение:** {card['intended_use']}.",
-         "- **Не предназначена** для решения об отказе в страховании конкретному лицу без участия андеррайтера.", "",
-         "## Данные", "", f"- {card['data']}; разбиение 70/15/15 по группам одинаковых полисов (утечка исключена).",
-         "- Лицензия CC0. Персональных данных нет: полисы обезличены, пол и другие запрещённые признаки отсутствуют.", "",
-         "## Модель", "", f"- **Архитектура:** {card['architecture']}.",
+    """Разделы идут в порядке шаблона model card из методических указаний."""
+    m, eq, q, env = card["metrics"], card["equivalence"], card["quantization"], card["env"]
+    L = [f"# Model card: {card['name']}", "", "## Общие сведения", "",
+         "- **Автор, группа:** Массаров Айнур, ПМ-2-23, КГЭУ.", f"- **Дата, версия:** {card['created']}, {card['version']}.",
+         f"- **Тип задачи:** {card['task']}.",
+         "- **Лицензия модели:** отдельная лицензия не назначена, учебная работа.", "",
+         "## Назначение", "", f"- **Что делает:** {card['intended_use']}.",
+         "- **Пользователи:** сотрудники страховой компании.",
+         "- **Границы применимости:** один страховщик, Франция; для другого рынка модель нужно обучить заново.",
+         "- **Не должна** отказывать в страховании конкретному человеку без участия специалиста.", "",
+         "## Данные", "", f"- **Источник:** {card['data']}, версия 1, лицензия CC0.",
+         "- **Объём:** train 474 899, validation 101 730, test 101 384 полиса (70/15/15). Одинаковые полисы всегда "
+         "попадают в одну выборку, чтобы не было утечки.",
+         f"- **Предобработка:** {card['preprocessing']}.",
+         "- **Известные смещения:** мало полисов у водителей старше 70 лет с бонус-малусом от 100.", "",
+         "## Архитектура и обучение", "", f"- **Архитектура:** {card['architecture']}.",
          f"- **Обучаемых параметров:** {card['n_parameters']:,}".replace(",", " ") + ".",
-         "- **Функция потерь:** пуассоновская с offset = log(экспозиции); AdamW, early stopping по validation.",
-         f"- **Предобработка:** {card['preprocessing']}.", f"- **Постобработка:** {card['postprocessing']}.", "",
-         "## Входы и выходы ONNX", "", "| Имя | Тип | Форма | Описание |", "|---|---|---|---|"]
-    for io in card["onnx"]["inputs"] + card["onnx"]["outputs"]:
-        L.append(f"| `{io['name']}` | {io['dtype']} | [{', '.join(map(str, io['shape']))}] | {io['description']} |")
-    L += ["", f"Файл `{card['onnx']['file']}`, opset {card['onnx']['opset']}, экспортёр {card['onnx']['exporter']}, "
-          f"динамическая ось batch. Размер: ONNX {_f(card['sizes_kb']['model_onnx_kb'], 0)} КБ, "
-          f"PyTorch {_f(card['sizes_kb']['model_pt_kb'], 0)} КБ.", "",
-          "## Качество", "", "| Выборка | Девиация Пуассона | D² | Gini | A/E |", "|---|---|---|---|---|"]
+         "- **Функция потерь, оптимизатор:** пуассоновская с offset = log(экспозиции); AdamW, ранняя остановка по validation.",
+         "- **Гиперпараметры:** lr 0,002, batch 2048, dropout 0,44, weight decay 0,0005, до 60 эпох, patience 8 "
+         "(`configs/train.yaml`, `E5_cann_ple`).",
+         f"- **GPU-часы:** {_f(_hours(reports_dir / 'experiments_runs.csv'), 2)} на все конфигурации × 3 seed и 1,33 на подбор "
+         "параметров (GTX 1650).",
+         "- **Seed:** 42, 43, 44.", "- **Окружение:** " + ", ".join(f"{k} {v}" for k, v in env.items()) + ".",
+         f"- **Постобработка:** {card['postprocessing']}.", "",
+         "## Качество", "", "| Выборка | Девиация Пуассона | D² | Gini | A/E |", "|---|---|---|---|---|"]
     for name, key in (("validation", "validation"), ("test (101 384 полиса)", "test")):
         r = m[key]
         L.append(f"| {name} | {_f(r['poisson_deviance'], 5)} | {_f(r['d2'] * 100, 2)} % | {_f(r['gini'], 3)} | "
@@ -57,38 +73,47 @@ def render(card: dict, reports_dir: Path) -> str:
         b = boot["CB_catboost"]
         L += ["", f"Bootstrap (1000 повторов по группам полисов): разница девиации CatBoost − CANN "
               f"{_f(float(b['diff_vs_final']), 5)} [{_f(float(b['diff_ci_low']), 5)}; {_f(float(b['diff_ci_high']), 5)}], "
-              f"CANN лучше в {_f(float(b['share_final_better']) * 100, 1)} % выборок — уровень CatBoost, разница в пределах "
-              "статистической погрешности."]
+              f"CANN лучше в {_f(float(b['share_final_better']) * 100, 1)} % выборок: модели на одном уровне, разница "
+              "в пределах статистической погрешности."]
     fair = [r for r in _csv(reports_dir / "test_fairness.csv") if r["model"] == "CANN_final"]
     if fair:
         names = {"DrivAgeG": "возраст водителя", "Region": "регион", "Area": "зона", "VehGas": "топливо"}
-        L += ["", "## Справедливость", "",
-              "Проверка A/E (факт / прогноз) по группам с точными пуассоновскими 95 % интервалами на test:", "",
+        L += ["", "**По подгруппам** (test): A/E — отношение факта к прогнозу, 95 % интервалы Пуассона.", "",
               "| Признак | Групп | Значимых отклонений | Макс. отклонение A/E от 1 |", "|---|---|---|---|"]
         for r in fair:
             L.append(f"| {names.get(r['variable'], r['variable'])} | {r['n_groups']} | {r['groups_significant']} | "
                      f"{_f(float(r['max_abs_ae_dev']), 3)} |")
-        L += ["", "Возраст используется как тарифный фактор (в автостраховании ЕС разрешён; пол запрещён с 2012 г. — "
-              "решение Суда ЕС по делу Test-Achats) — пола в данных нет. "
-              "Без возраста точность падает, а возраст частично «просачивается» через бонус-малус (прокси-эффект)."]
-    L += ["", "## ONNX: эквивалентность и скорость", "",
-          f"- Максимальное расхождение с PyTorch на всей validation: {eq['max_log_freq_diff']:.1e} по log-частоте, "
+    L += ["", "**Анализ ошибок:** `reports/test_errors.csv` и `notebooks/04_evaluation.ipynb`.", "",
+          "## ONNX", "", "| Имя | Тип | Форма | Описание |", "|---|---|---|---|"]
+    for io in card["onnx"]["inputs"] + card["onnx"]["outputs"]:
+        L.append(f"| `{io['name']}` | {io['dtype']} | [{', '.join(map(str, io['shape']))}] | {io['description']} |")
+    L += ["", f"- **Файл:** `{card['onnx']['file']}`, opset {card['onnx']['opset']}, динамическая ось batch; "
+          f"{_f(card['sizes_kb']['model_onnx_kb'], 0)} КБ (PyTorch — {_f(card['sizes_kb']['model_pt_kb'], 0)} КБ).",
+          f"- **Расхождение с PyTorch** на всей validation: {eq['max_log_freq_diff']:.1e} по log-частоте, "
           f"{eq['max_freq_diff']:.1e} по частоте (допуск {eq['tolerance']:g}) — "
-          f"{'пройдено' if eq['passed'] else 'НЕ пройдено'}; предобработка numpy = pandas (расхождение "
-          f"{eq['x_num_max_abs_diff']:g}).", "",
+          f"{'пройдено' if eq['passed'] else 'НЕ пройдено'}.",
+          f"- **Квантование INT8:** {'применено' if q['applied_to_final_model'] else 'не применяется'} — файл "
+          f"{_f(q['size_kb'], 0)} КБ, но прогноз отклоняется до {_f(q['freq_max_rel_diff_vs_fp32'] * 100, 0)} %, "
+          f"A/E {_f(q['val_metrics']['ae_ratio'], 3)}.", "",
           "| Движок | Устройство | Batch | Что | p50, мс | p95, мс | p99, мс |", "|---|---|---|---|---|---|---|"]
     for r in card["latency_ms"]:
         L.append(f"| {r['engine']} | {r['device']} | {r['batch_size']} | {r['what']} | {_f(r['p50_ms'], 3)} | "
                  f"{_f(r['p95_ms'], 3)} | {_f(r['p99_ms'], 3)} |")
     L += ["", "Замеры: один поток CPU, прогрев 20 запусков, 1000/500/100 повторов для batch 1/32/1024.", "",
-          f"- **Квантование INT8:** {'применено' if q['applied_to_final_model'] else 'не применяется'} — файл "
-          f"{_f(q['size_kb'], 0)} КБ, отклонение прогноза до {_f(q['freq_max_rel_diff_vs_fp32'] * 100, 0)} %, "
-          f"A/E {_f(q['val_metrics']['ae_ratio'], 3)}.", "",
-          "## Ограничения", ""]
+          "## Ограничения и риски", ""]
     L += [f"- {x}" for x in card["limitations"]]
-    env = card["env"]
-    L += ["", "## Окружение", "", ", ".join(f"{k} {v}" for k, v in env.items()), ""]
-    return "\n".join(L)
+    L += ["- **Риски ошибок:** завышение отдельных поправок сети, редкие сочетания признаков",
+          "- **Этика и право:** персональных данных нет, полисы обезличены; возраст — чувствительный признак, "
+          "а без него он частично «просачивается» через бонус-малус",
+          "- **Мониторинг:** следить за отношением факта к прогнозу и составом портфеля, переобучать раз в квартал"]
+    eco = {r["key"]: float(r["value"]) for r in _csv(reports_dir / "economics_summary.csv")
+           if r["key"] in ("CAPEX_local", "OPEX_local", "TCO_local", "Cinf_local")}
+    if len(eco) == 4:
+        L += ["", "## Экономика (собственный сервер)", "", f"- **CAPEX:** {_rub(eco['CAPEX_local'])}",
+              f"- **OPEX за год:** {_rub(eco['OPEX_local'])}", f"- **TCO за 3 года:** {_rub(eco['TCO_local'])}",
+              f"- **Себестоимость расчёта:** {_f(eco['Cinf_local'], 2)} руб.",
+              "", "Расчёт и источники цен: `reports/economics.xlsx`, `configs/economics.yaml`."]
+    return "\n".join([*L, ""])
 
 
 WEB_MODELS = {"glm": "E1_glm_poisson", "mlp": "E2_mlp_ensemble", "catboost": "CB_catboost", "cann": "CANN_final"}
