@@ -212,6 +212,31 @@ def write_excel(params: dict[str, dict], res: dict[str, float], sens: list[dict]
 
 # --------------------------------------------------------------------------- графики
 
+def store_values(path: Path, names: dict[str, float]) -> int:
+    """Дописывает к формулам их значения: openpyxl сохраняет формулы без результата, и без пересчёта
+    (просмотр на телефоне, защищённый режим Excel) ячейки были бы пустыми. Сами формулы не меняются."""
+    import re
+    import zipfile
+    from html import unescape
+
+    count = 0
+
+    def fill(m: re.Match) -> str:
+        nonlocal count
+        count += 1
+        value = eval(unescape(m.group(1)), {"__builtins__": {}, "MAX": max}, names)  # noqa: S307 — формулы из CALC
+        return f"<f>{m.group(1)}</f><v>{value!r}</v>"
+
+    with zipfile.ZipFile(path) as z:
+        parts = [(i, z.read(i)) for i in z.infolist()]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for info, data in parts:
+            if info.filename.startswith("xl/worksheets/sheet"):
+                data = re.sub(r"<f>([^<]*)</f><v\s*(?:/>|></v>)", fill, data.decode("utf-8")).encode("utf-8")
+            z.writestr(info, data)
+    return count
+
+
 def plots(res: dict[str, float], sens: list[dict], fig_dir: Path) -> None:
     import matplotlib
     matplotlib.use("Agg")
@@ -281,6 +306,7 @@ def main() -> None:
         w.writeheader()
         w.writerows(sens)
     write_excel(params, res, sens, rep / "economics.xlsx")
+    store_values(rep / "economics.xlsx", {**{k: float(v["value"]) for k, v in params.items()}, **res})
     plots(res, sens, rep / "figures")
     for block, name, label, unit, _ in CALC:
         print(f"{block:28s} {label:70s} {res[name]:>14,.2f} {unit}")

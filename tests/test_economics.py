@@ -28,6 +28,12 @@ def test_cost_per_inference_falls_with_load(values):
     assert rows[0]["Cinf_local"] > rows[1]["Cinf_local"] > rows[2]["Cinf_local"]
 
 
-def test_formula_names_are_unique():
+def test_formula_names_are_unique_and_excel_stores_values(values):
+    from openpyxl import load_workbook
     names = [c[1] for c in CALC]
     assert len(names) == len(set(names))
+    path, r = ROOT / "reports" / "economics.xlsx", compute(values)
+    formulas, stored = load_workbook(path), load_workbook(path, data_only=True)
+    for row, (_, key, *_rest) in enumerate(CALC, 2):
+        assert str(formulas["Расчёт"].cell(row, 3).value).startswith("=")
+        assert stored["Расчёт"].cell(row, 3).value == pytest.approx(r[key])
